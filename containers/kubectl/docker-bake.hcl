@@ -25,7 +25,7 @@ target "kubectl" {
     base = [
       {
         # renovate: datasource=github-tags depName=kubectl-1.35 packageName=kubernetes/kubernetes versioning=semver extractVersion=^v(?<version>1\.35\.\d+)$ depType=automerge
-        version = "1.35.10", checksum = "ae6fece6fea92ecfcccd13af7d5f2ea8cb9b33fe"
+        version = "1.35.11", checksum = "42b327bab2956b1f7dc113805ac73065e6a7866e"
         # renovate: datasource=docker depName=golang-1.26 packageName=docker.io/library/golang extractVersion=^(?<version>1\.26\.\d+-trixie)$ depType=automerge
         golang = { tag = "1.26.11-trixie", digest = "sha256:f9e99477a80ccd7adfb69780510b22c7249ce9169885f18aa762cd886e75e018" }
       },
