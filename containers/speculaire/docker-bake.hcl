@@ -9,7 +9,7 @@ target "speculaire" {
     # Upstream has no release yet: main, at a commit (REFERENCES.md).
     base = [
       # renovate: datasource=git-refs depName=spnngl/speculaire packageName=https://github.com/spnngl/speculaire
-      { version = "main", checksum = "3e1010cf555579c79ffa6859a8accd61bb67a11c" },
+      { version = "main", checksum = "5d934fa0d2f282a9804a651fee8632fdb365852a" },
     ]
     # The toolchain of upstream's rust-toolchain.toml, which the build
     # checks; the tag stays (extractVersion matches it only), Renovate
