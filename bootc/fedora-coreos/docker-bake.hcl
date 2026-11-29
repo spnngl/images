@@ -16,7 +16,7 @@ variable "KUBERNETES" {
     # renovate: datasource=github-tags depName=kubernetes-1.36 packageName=kubernetes/kubernetes versioning=semver extractVersion=^v(?<version>1\.36\.\d+)$
     "1.36.7",
     # renovate: datasource=github-tags depName=kubernetes-1.37 packageName=kubernetes/kubernetes versioning=semver extractVersion=^v(?<version>1\.37\.\d+)$
-    "1.37.2",
+    "1.37.3",
   ]
 }
 
