@@ -43,7 +43,7 @@
 # containers/kustomize, so that Renovate moves both together; Rust's, the
 # rust tag and digest of the other Rust images (containers/garage).
 FROM ghcr.io/spnngl/images/git:2.56.1@sha256:c757936acda56ac980d3af6aeeaa85fd0e4abee7c785bc652562bfd4f62df3e3 AS base
-FROM ghcr.io/spnngl/images/kubectl:1.37.2@sha256:956e5dc40a4ac74bc24009a55bfd617ea2ab256b414dc8c496fa4dcdc821b48b AS kubectl
+FROM ghcr.io/spnngl/images/kubectl:1.37.3@sha256:5a8cdf046c8666ec4498caac814e23ab1be4efaa477ed10ae908d823bd8e2bb8 AS kubectl
 FROM ghcr.io/spnngl/images/kustomize:5.8.3@sha256:06d10070c11d5cde66e5bad5765959169a5a4858e460768cbb38d4f90c055adc AS helm
 
 # sops, as tagged (its Go modules too, no update), built with this Go
