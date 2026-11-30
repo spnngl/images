@@ -8,7 +8,7 @@ target "spegel" {
     debian = ["13"]
     base = [
       # renovate: datasource=github-tags depName=spegel-org/spegel extractVersion=^v(?<version>\d+\.\d+\.\d+)$ depType=automerge
-      { version = "0.8.1", checksum = "7e2e042fa5a6858276b12bbd0be586b788dfa121" },
+      { version = "0.8.2", checksum = "2b9c450c78bbb51a89a4249572a3fa25de53adae" },
     ]
   }
   args = merge(containerfile_args(debian), {
