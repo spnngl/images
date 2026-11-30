@@ -9,7 +9,7 @@ target "valkey" {
     debian = ["13"]
     base = [
       # renovate: datasource=github-tags depName=valkey-io/valkey extractVersion=^(?<version>\d+\.\d+\.\d+)$ depType=automerge
-      { version = "9.2.0", checksum = "d23684e3ec302240754664417e3b99df23e8e4c9" },
+      { version = "9.2.1", checksum = "d1a551720f5feb1a2ff5b9a7b5e22520ae77eeef" },
     ]
   }
   args = merge(apt_args(debian), {
