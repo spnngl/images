@@ -8,7 +8,7 @@ target "memcached" {
     debian = ["13"]
     base = [
       # renovate: datasource=github-tags depName=memcached/memcached extractVersion=^(?<version>\d+\.\d+\.\d+)$ depType=automerge
-      { version = "1.6.45", checksum = "2d51e364799bc9698bd4b11728ea978cea12da6e" },
+      { version = "1.6.46", checksum = "9169bcaacbb2a11859fe6a7fc3a370a1385bf9a2" },
     ]
   }
   args = merge(apt_args(debian), {
