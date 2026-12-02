@@ -304,8 +304,8 @@
             "automerge": true
         },
         {
-            "description": "Silo media server and Spéculaire, each pinned to a commit of its main branch (containers/silo-server, containers/speculaire): no release, tens of commits a day, and each PR update rebuilds the image. Proposed on Saturday between midnight and 5am, like the snapshot above, its PR not updated outside that window; merged by hand. The note keeps what changed.",
-            "matchDepNames": ["Silo-Server/silo-server", "spnngl/speculaire"],
+            "description": "Silo media server, pinned to a commit of its main branch (containers/silo-server): no release, tens of commits a day, and each PR update rebuilds the image. Proposed on Saturday between midnight and 5am, like the snapshot above, its PR not updated outside that window; merged by hand. The note keeps what changed.",
+            "matchDepNames": ["Silo-Server/silo-server"],
             "schedule": ["* 0-4 * * 6"],
             "updateNotScheduled": false,
             "prBodyNotes": [

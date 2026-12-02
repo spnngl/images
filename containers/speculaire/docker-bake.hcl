@@ -1,4 +1,5 @@
 # speculaire: what to build and with which versions (containers/AGENTS.md).
+# Releases: https://github.com/spnngl/speculaire/releases
 # No debian matrix and no Debian arguments: the build stage is Alpine's
 # (upstream's build image), the binary is static (REFERENCES.md).
 target "speculaire" {
@@ -6,10 +7,9 @@ target "speculaire" {
   context    = "containers/speculaire"
   dockerfile = "Containerfile"
   matrix = {
-    # Upstream has no release yet: main, at a commit (REFERENCES.md).
     base = [
-      # renovate: datasource=git-refs depName=spnngl/speculaire packageName=https://github.com/spnngl/speculaire
-      { version = "main", checksum = "5d934fa0d2f282a9804a651fee8632fdb365852a" },
+      # renovate: datasource=github-tags depName=spnngl/speculaire extractVersion=^v(?<version>.+)$
+      { version = "0.1.0", checksum = "463f14cf02401b5804ed28cb6ce055dc774585f8" },
     ]
     # The toolchain of upstream's rust-toolchain.toml, which the build
     # checks; the tag stays (extractVersion matches it only), Renovate
@@ -20,11 +20,10 @@ target "speculaire" {
     ]
   }
   args = {
-    # The commit, 8 characters: the image's version label.
-    BASE_VERSION  = substr(base.checksum, 0, 8)
+    BASE_VERSION  = base.version
     BASE_CHECKSUM = base.checksum
     RUST_TAG      = rust.tag
     RUST_DIGEST   = rust.digest
   }
-  tags = tags("speculaire", [substr(base.checksum, 0, 8)])
+  tags = tags("speculaire", [base.version])
 }
