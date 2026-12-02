@@ -8,7 +8,7 @@ target "garage" {
     debian = ["13"]
     base = [
       # renovate: datasource=forgejo-tags depName=Deuxfleurs/garage registryUrl=https://git.deuxfleurs.fr extractVersion=^v(?<version>\d+\.\d+\.\d+)$ depType=automerge
-      { version = "2.5.0", checksum = "586726edb0170bb46f604e84fba09e5659610649" },
+      { version = "2.6.0", checksum = "9a4a1a2bdb0641f859f4458ff1e19f00a378e25c" },
     ]
   }
   args = merge(apt_args(debian), {
