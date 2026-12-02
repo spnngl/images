@@ -12,7 +12,7 @@ target "bazarr" {
     ]
     uv = [
       # renovate: datasource=docker depName=ghcr.io/astral-sh/uv depType=automerge
-      { version = "0.13.10", digest = "sha256:a3ea1357342c1a4bf9a0c53a3deb1b55379aefa037338d8113d5771efa01774f" },
+      { version = "0.13.12", digest = "sha256:9a080616fc96583cc7014041433121eec66b0e00d255a25b4d9ba81397716fbb" },
     ]
   }
   args = merge(apt_args(debian), {
