@@ -25,7 +25,7 @@ target "flux-toolbox" {
     ]
     flux_operator = [
       # renovate: datasource=github-release-attachments depName=controlplaneio-fluxcd/flux-operator depType=automerge
-      { version = "v0.63.1", checksum = "6ac4c4d5a4ae58d54d8ff7fb5d1a7f413abfd20f4f7bf4fd19ec1d1c20125a90" },
+      { version = "v0.64.0", checksum = "77b16d9a457fdb59a83efc068c20ac15604faa1005b73f662a5a4fb7c29ae7dd" },
     ]
     flux_schema = [
       # renovate: datasource=github-release-attachments depName=fluxcd/flux-schema depType=automerge
@@ -56,7 +56,7 @@ target "flux-toolbox" {
     ]
     flate = [
       # renovate: datasource=github-tags depName=home-operations/flate extractVersion=^v(?<version>\d+\.\d+\.\d+)$ depType=automerge
-      { version = "0.8.0", checksum = "4e07f351352d235a335e5a1f0a088eab7ec40997" },
+      { version = "0.8.2", checksum = "618e44b5785f81a16f64217f0323f0934d638580" },
     ]
     sops = [
       # renovate: datasource=github-tags depName=getsops/sops extractVersion=^v(?<version>\d+\.\d+\.\d+)$ depType=automerge
