@@ -2,33 +2,34 @@
 
 ## Sources
 
-- Upstream: `github.com/spnngl/speculaire` at commit `<BASE_CHECKSUM>`:
+- Upstream: `github.com/spnngl/speculaire` at tag `v<BASE_VERSION>`,
+  commit `<BASE_CHECKSUM>`:
   `build/Containerfile` (build stage: image, packages,
   `CARGO_AUDITABLE_VERSION`, `SOURCE_DATE_EPOCH`), `justfile` (`musl`
   recipe), `.cargo/config.toml` and `.cargo/lld-cc` (static-PIE link,
   path remapping), `rust-toolchain.toml`, `Cargo.toml` (release profile,
   mimalloc on musl), `packaging/Containerfile` (upstream's image),
   `packaging/config.toml` (paths and ports), `packaging/speculaire.service`
-- Decisions, in `docs/decisions/`: D13 (musl static-PIE), D46 (mimalloc
-  secure), D53 (root without capabilities), D57 (reproducible build),
+- Decisions, in `docs/decisions/`: D13 (musl static-PIE), D46 and D217
+  (mimalloc), D53 (root without capabilities), D57 (reproducible build),
   D112 (system trust roots), D157 (release image), D199 (`speculaire
-  verify` on this image), D49, D142, D149, D150 (what the policy
+  verify` on this image), D228 (releases), D49, D142, D149, D150 (what the policy
   checks)
 - Docs: `docs/operations.md`
 
 ## Decisions
 
-- **A commit of `main`** (`ADD --checksum`): upstream has no release
-  yet. The image's tag is the commit's first 8 characters, as
-  `containers/silo-server`. Weekly, by hand: each commit is reviewed
-  before nodes pull through it. After the first release, tags
-  (AGENTS.md, Updates).
+- **A release's commit** (`ADD --checksum`), followed by upstream's
+  `v` tags (D228). The image's tag is the version, which the build
+  checks against the binary's. Merged by hand: each release is
+  reviewed before nodes pull through it. Before upstream's first
+  release, commits of `main`, tagged by their first 8 characters.
 - **Upstream's release build, byte for byte:** upstream's build image
   (`rust:<tag>-alpine` at its digest), `cargo auditable build --release
   --locked --target <arch>-unknown-linux-musl -p speculaire` with
   `CARGO_TARGET_DIR=/target` and `SOURCE_DATE_EPOCH=0`, as `just musl`.
   The source at `/src` and the registry at `/usr/local/cargo`: the
-  paths `.cargo/config.toml` remaps. mimalloc's secure mode and the
+  paths `.cargo/config.toml` remaps. mimalloc and the
   static-PIE link come from the source, no flag to pass. At commit
   `3e1010cf`, the arm64 binary's SHA-256 is that of upstream CI's
   `speculaire-aarch64-unknown-linux-musl` artifact.

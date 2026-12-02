@@ -2,7 +2,7 @@
 # check=skip=InvalidDefaultArgInFrom
 #
 # Spéculaire (node agent: registry mirror, peer-to-peer blob sharing, NRI
-# image-verification gate) built from source at a commit of main, no
+# image-verification gate) built from source at a release's commit, no
 # patch, one static-PIE musl binary on scratch: upstream's release build
 # (`just musl`, in its build image's toolchain), so the binary is the one
 # upstream's release image (packaging/Containerfile) copies. Same path,
@@ -62,9 +62,8 @@ RUN <<EORUN
 apk add --no-cache build-base ca-certificates-bundle file lld protobuf-dev
 EORUN
 
-# Upstream has no release yet: a commit of main (REFERENCES.md).
-# --checksum: the commit fetched is the one pinned. No .git: the version
-# is Cargo.toml's.
+# The release's commit (REFERENCES.md). --checksum: the commit fetched is
+# the one pinned. No .git: the version is Cargo.toml's, checked below.
 ADD --link \
     --checksum=${BASE_CHECKSUM} \
     https://github.com/spnngl/speculaire.git#${BASE_CHECKSUM} /src
@@ -119,7 +118,7 @@ EORUN
 RUN <<EORUN
 file /out/speculaire | grep -F 'static-pie linked'
 readelf -SW /out/speculaire | grep -F ' .dep-v0 '
-/out/speculaire version | grep -Ex "speculaire [0-9]+\.[0-9]+\.[0-9]+ $(uname -m)-linux-musl"
+/out/speculaire version | grep -Fx "speculaire ${BASE_VERSION} $(uname -m)-linux-musl"
 node=/tmp/node
 mkdir -p "${node}/certs.d/docker.io"
 printf "server = 'https://registry-1.docker.io'\n" > "${node}/certs.d/docker.io/hosts.toml"

@@ -1,7 +1,7 @@
 # speculaire
 
 Spéculaire (node agent: registry mirror, peer-to-peer blob sharing, NRI
-image-verification gate, Rust) built from source at a commit of `main`,
+image-verification gate, Rust) built from source at a release's commit,
 no patch, one static-PIE musl binary on `scratch`. The binary is
 upstream's release build, byte for byte. A drop-in for upstream's
 `packaging/Containerfile` image in its DaemonSet: same path
@@ -39,9 +39,9 @@ the policy follows.
 
 ## Updates
 
-Never automerged; proposed on Saturday (`renovate.json5`). Every update
-is checksum-only: a new commit of `main`. Before merging it, read
-upstream's changes from the PR's link, checking:
+Never automerged. Every update is a release of upstream: a `v` tag,
+its version and its commit. Before merging it, read the release's
+notes and upstream's changes since the previous tag, checking:
 
 - `rust-toolchain.toml`: a new toolchain fails the build. Set the rust
   entry of `docker-bake.hcl` to upstream's `build/Containerfile` build
@@ -52,10 +52,3 @@ upstream's changes from the PR's link, checking:
   path, port or file the image needs goes in the header.
 
 The rust digest moves with the base digests, automerged on Saturday.
-
-After upstream's first release, follow its tags: in `docker-bake.hcl`,
-`datasource=github-tags depName=spnngl/speculaire
-extractVersion=^v(?<version>.+)$`, `version` the release and `checksum`
-its commit, `BASE_VERSION = base.version`, tags the version; drop
-`spnngl/speculaire` from the weekly rule of `renovate.json5` and from
-`.github/AGENTS.md`.
