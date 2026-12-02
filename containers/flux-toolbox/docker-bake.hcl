@@ -56,7 +56,7 @@ target "flux-toolbox" {
     ]
     flate = [
       # renovate: datasource=github-tags depName=home-operations/flate extractVersion=^v(?<version>\d+\.\d+\.\d+)$ depType=automerge
-      { version = "0.8.0", checksum = "4e07f351352d235a335e5a1f0a088eab7ec40997" },
+      { version = "0.8.1", checksum = "da0b09e42e36df3e4b1f5ac5c611df444a7690b4" },
     ]
     sops = [
       # renovate: datasource=github-tags depName=getsops/sops extractVersion=^v(?<version>\d+\.\d+\.\d+)$ depType=automerge
