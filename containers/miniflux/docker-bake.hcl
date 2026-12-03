@@ -10,7 +10,7 @@ target "miniflux" {
     debian = ["13"]
     base = [
       # renovate: datasource=github-tags depName=miniflux/v2 extractVersion=^(?<version>\d+\.\d+\.\d+)$
-      { version = "2.3.4", checksum = "238c5614e584ebc87894e7d9f10bc91373a0b2c2" },
+      { version = "2.3.6", checksum = "a5ff7e7430ac37b1586fc1497ce640cf74ac258c" },
     ]
   }
   args = merge(apt_args(debian), {
