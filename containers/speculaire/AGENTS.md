@@ -3,8 +3,8 @@
 Spéculaire (node agent: registry mirror, peer-to-peer blob sharing, NRI
 image-verification gate, Rust) built from source at a release's commit,
 no patch, one static-PIE musl binary on `scratch`. The binary is
-upstream's release build, byte for byte. A drop-in for upstream's
-`packaging/Containerfile` image in its DaemonSet: same path
+upstream's release build with its symbol table kept. A drop-in for
+upstream's `packaging/Containerfile` image in its DaemonSet: same path
 (`/usr/bin/speculaire`), entrypoint and user. Runtime contract: the
 Containerfile's header. Upstream sources and the reason for each
 choice: [REFERENCES.md](REFERENCES.md).
@@ -14,20 +14,24 @@ choice: [REFERENCES.md](REFERENCES.md).
 - Root, with no capability: no `USER` line.
 - `ENTRYPOINT ["/usr/bin/speculaire"]` and no `CMD`.
 - The build stage's image is upstream's (`build/Containerfile`): same
-  tag; the binary is upstream's byte for byte while the digests match
-  too. Its toolchain is the one `rust-toolchain.toml` pins, checked by
-  the build.
+  tag; the binary is upstream's but for the symbol table and the build
+  ID while the digests match too (check: REFERENCES.md). Its toolchain
+  is the one `rust-toolchain.toml` pins, checked by the build.
 - `SOURCE_DATE_EPOCH=0` and `CARGO_TARGET_DIR=/target` on the cargo
-  build, as upstream's: they keep the binary upstream's byte for byte.
+  build, as upstream's: they keep the build reproducible.
+- `-C strip=debuginfo` through `cargo rustc`, on the final link only:
+  the symbol table stays (profilers, `/debug/pprof`), DWARF goes. No
+  `CARGO_PROFILE_RELEASE_*` nor `RUSTFLAGS`: REFERENCES.md.
 - The build stage compiles as UID 65532.
 
 ## Tests
 
 The build stage runs `just musl`'s checks (static-PIE, the
-cargo-auditable section), the version line, and `configure` on a
-containerd config in `/tmp`, as the init container runs it. Neither the
-agent nor `check-config` runs: both need a runtime's socket. Upstream's
-own tests run in upstream's CI, on the same commit.
+cargo-auditable section), the symbol table, the version line, and
+`configure` on a containerd config in `/tmp`, as the init container
+runs it. Neither the agent nor `check-config` runs: both need a
+runtime's socket. Upstream's own tests run in upstream's CI, on the
+same commit.
 
 Once pushed, signed and attested, `verify.sh` runs `speculaire verify`
 from the list on itself under `policy.yaml` (bake-push; upstream

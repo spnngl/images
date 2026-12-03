@@ -92,32 +92,39 @@ USER 65532:65532
 WORKDIR /out
 WORKDIR /src
 
-# Upstream's release build, `just musl <arch>-unknown-linux-musl`: cargo
-# auditable (the crate list in the binary, for the SBOM and the scans),
+# Upstream's release build, `just musl <arch>-unknown-linux-musl`, as
+# `cargo rustc` to pass `-C strip=debuginfo` to the final link only:
+# cargo auditable (the crate list in the binary, for the SBOM and the scans),
 # --release --locked, the musl target, whose `.cargo/config.toml` links
 # static-PIE with lld and remaps /src and CARGO_HOME out of the binary
 # (D46). mimalloc in secure mode is the musl build's allocator in
 # Cargo.toml, no feature to pass (D46). SOURCE_DATE_EPOCH=0, upstream's
-# build image's: mimalloc embeds the build date, so the binary is
-# upstream's byte for byte (D57). Caches: ids of their own
-# (containers/garage), the registry's shared with it, the same user.
+# build image's: mimalloc embeds the build date, so the build is
+# reproducible (D57). `-C strip=debuginfo` overrides Cargo.toml's
+# `strip = true`: the symbol table stays, so profilers and /debug/pprof
+# name functions; DWARF goes, as with `true`. The binary is upstream's
+# but for the symbol table and the build ID (REFERENCES.md). Caches:
+# ids of their own (containers/garage), the registry's shared with it,
+# the same user.
 RUN --mount=type=cache,id=cargo-registry-65532,uid=65532,gid=65532,target=/usr/local/cargo/registry \
     --mount=type=cache,id=speculaire-target-65532,uid=65532,gid=65532,target=/target \
     <<EORUN
 target="$(uname -m)-unknown-linux-musl"
-SOURCE_DATE_EPOCH=0 cargo auditable build --release --locked --target "${target}" -p speculaire
+SOURCE_DATE_EPOCH=0 cargo auditable rustc --release --locked \
+    --target "${target}" -p speculaire -- -C strip=debuginfo
 cp "/target/${target}/release/speculaire" /out/
 EORUN
 
 # Smoke test, here because scratch has no shell to run it: `just musl`'s
-# checks (static-PIE, the cargo-auditable section), the version line of a
-# musl build, then `configure` as the init container runs it, against a
-# containerd config and hosts.toml tree in /tmp: it writes the mirror's
-# certificates and puts the mirror in hosts.toml. No agent nor
-# `check-config`: they need the runtime's socket.
+# checks (static-PIE, the cargo-auditable section), the symbol table, the
+# version line of a musl build, then `configure` as the init container
+# runs it, against a containerd config and hosts.toml tree in /tmp: it
+# writes the mirror's certificates and puts the mirror in hosts.toml. No
+# agent nor `check-config`: they need the runtime's socket.
 RUN <<EORUN
 file /out/speculaire | grep -F 'static-pie linked'
 readelf -SW /out/speculaire | grep -F ' .dep-v0 '
+readelf -SW /out/speculaire | grep -F ' .symtab '
 /out/speculaire version | grep -Fx "speculaire ${BASE_VERSION} $(uname -m)-linux-musl"
 node=/tmp/node
 mkdir -p "${node}/certs.d/docker.io"
