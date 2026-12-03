@@ -24,15 +24,30 @@
   checks against the binary's. Merged by hand: each release is
   reviewed before nodes pull through it. Before upstream's first
   release, commits of `main`, tagged by their first 8 characters.
-- **Upstream's release build, byte for byte:** upstream's build image
+- **Upstream's release build:** upstream's build image
   (`rust:<tag>-alpine` at its digest), `cargo auditable build --release
   --locked --target <arch>-unknown-linux-musl -p speculaire` with
   `CARGO_TARGET_DIR=/target` and `SOURCE_DATE_EPOCH=0`, as `just musl`.
   The source at `/src` and the registry at `/usr/local/cargo`: the
   paths `.cargo/config.toml` remaps. mimalloc and the
   static-PIE link come from the source, no flag to pass. At commit
-  `3e1010cf`, the arm64 binary's SHA-256 is that of upstream CI's
-  `speculaire-aarch64-unknown-linux-musl` artifact.
+  `3e1010cf`, the arm64 binary's SHA-256 was that of upstream CI's
+  `speculaire-aarch64-unknown-linux-musl` artifact, before the symbol
+  table was kept.
+- **The symbol table kept:** `cargo auditable rustc ... -- -C
+  strip=debuginfo` overrides `Cargo.toml`'s `strip = true`
+  (`symbols`) on the final link: profilers and speculaire's
+  `/debug/pprof` name functions from `.symtab`. `debuginfo`, not
+  `none`: the standard library's DWARF would come too, of no use
+  without `debug`. Not `CARGO_PROFILE_RELEASE_STRIP`: cargo hashes the
+  profile into every crate's `-C metadata` (`compute_metadata`), so
+  symbol names and code change. Not `RUSTFLAGS`: it replaces
+  `.cargo/config.toml`'s `rustflags`, the path remapping. Arguments
+  after `--` reach the final crate only, outside the hash. Cost:
+  +5.3 MB (17.4 to 22.8 MB on arm64). At 0.1.1 on arm64, the binary
+  is upstream's but for `.symtab`, `.strtab` and the build ID. To
+  check: `strip --strip-all` it, `objcopy --remove-section
+  .note.gnu.build-id` it and upstream's, then `cmp` them.
 - **Alpine, not Debian:** upstream's build (D13): its lld links
   Alpine's musl objects. No Debian snapshot: nothing from the build
   stage but the binary and the CA bundle reaches the image.
