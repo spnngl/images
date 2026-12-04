@@ -9,7 +9,7 @@ target "speculaire" {
   matrix = {
     base = [
       # renovate: datasource=github-tags depName=spnngl/speculaire extractVersion=^v(?<version>.+)$
-      { version = "0.1.1", checksum = "6e88076645612b9fb42a3841093b434a466d701d" },
+      { version = "0.1.2", checksum = "8e61cd7916b369f1ffb4f5990bcd3225a9d3920f" },
     ]
     # The toolchain of upstream's rust-toolchain.toml, which the build
     # checks; the tag stays (extractVersion matches it only), Renovate
