@@ -8,7 +8,7 @@ target "mailpit" {
     debian = ["13"]
     base = [
       # renovate: datasource=github-tags depName=axllent/mailpit extractVersion=^v(?<version>\d+\.\d+\.\d+)$ depType=automerge
-      { version = "1.34.0", checksum = "55a301791fed4c757850bf7afb9672a1dace30bb" },
+      { version = "1.34.1", checksum = "6d9f86af4c85ff65a144f76d8d724e83fd1a723e" },
     ]
   }
   args = merge(containerfile_args(debian), {
