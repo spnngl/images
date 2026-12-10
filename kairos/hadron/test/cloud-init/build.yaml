@@ -11,6 +11,8 @@ file:
   # datasource; it looks for ds-identify there (--libexecdir=lib).
   /usr/lib/systemd/system-generators/cloud-init-generator: {exists: true, mode: "0755"}
   /usr/lib/cloud-init/ds-identify: {exists: true, mode: "0755"}
+  # W^X's exception for cloud-init's scripts.
+  /usr/lib/systemd/system/sysinit.target.wants/var-lib-cloud.mount: {exists: true, filetype: symlink, linked-to: ../var-lib-cloud.mount}
   # What only builds or develops with Python (the python stage).
   /usr/lib/python3.15/ensurepip: {exists: false}
   /usr/lib/python3.15/site-packages/pip: {exists: false}

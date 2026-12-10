@@ -1,0 +1,26 @@
+# W^X exception (sysroot/system/usr/libexec/wx-remount): cloud-init runs
+# runcmd and the per-boot, per-instance and user scripts by executing them
+# from /var/lib/cloud (cc_scripts_user, subp.runparts), and skips one it
+# can't execute. Cluster API's kubeadm bootstrap is a runcmd. Only root
+# writes there.
+#
+# A bind of itself, exec, made after wx-remount, which would otherwise make
+# it noexec as every writable mount. cloud-init-main.service, the process
+# of every stage, waits for it (RequiresMountsFor=/var/lib/cloud). systemd
+# creates the directory on a first boot.
+[Unit]
+Description=cloud-init's scripts, executable
+DefaultDependencies=no
+RequiresMountsFor=/var
+After=wx-remount.service
+Before=sysinit.target umount.target
+Conflicts=umount.target
+
+[Mount]
+What=/var/lib/cloud
+Where=/var/lib/cloud
+Type=none
+Options=bind,nosuid,nodev,exec
+
+[Install]
+WantedBy=sysinit.target

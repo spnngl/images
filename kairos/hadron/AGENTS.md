@@ -37,6 +37,10 @@ for each choice: [REFERENCES.md](REFERENCES.md).
   files in `test/<layer>/build.yaml` (goss, at every build), the booted
   node in `test/<layer>/node.yaml` (goss, `test.sh node`), each listed in
   `test/build.yaml` or `test/node.yaml`.
+- **W^X**: every writable mount is `noexec` (`wx-remount`). An exception
+  is an `exec` bind mount ordered after `wx-remount.service`, its reason
+  in REFERENCES.md ("W^X") and a check in its layer's `wx.yaml`
+  (`test.sh wx`).
 
 ## Layout
 
@@ -60,9 +64,10 @@ ARCH=${ARCH} kairos/hadron/vm.sh check
 ARCH=${ARCH} kairos/hadron/vm.sh down
 ```
 
-`vm.sh check` boots the VM, runs `test.sh node`, reboots, checks that
-`/var` and the machine ID outlived the reboot, that cloud-init wrote its
-files again and ran its commands once, then runs `test.sh node` again.
+`vm.sh check` boots the VM, runs `test.sh node` and `test.sh wx`,
+reboots, checks that `/var` and the machine ID outlived the reboot, that
+cloud-init wrote its files again and ran its commands once, then runs
+both again.
 It needs `qemu`, `xorriso` and `docker`.
 
 Done when `kairos/hadron/.work/reports-${ARCH}/failed` is absent and each

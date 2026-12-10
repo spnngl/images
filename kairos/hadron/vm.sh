@@ -8,8 +8,9 @@
 #   up      boot a fresh VM from the test disk (replaces a running one),
 #           with a NoCloud seed giving `rootless` a throwaway SSH key
 #   check   boot a fresh VM and run the build check on it (AGENTS.md):
-#           test.sh node, then a reboot keeps /var and the machine ID,
-#           and cloud-init replays its files, not its commands
+#           test.sh node and wx, then a reboot keeps /var and the
+#           machine ID, cloud-init replays its files, not its commands,
+#           and both suites pass again
 #   ssh     run a command on the VM, or a script read from stdin when there
 #           is no command
 #   reboot  reboot the VM, wait until it answers over SSH again
@@ -175,6 +176,7 @@ down_vm() {
 check() {
     up
     kairos/hadron/test.sh node
+    kairos/hadron/test.sh wx
     # The layout (sysroot/system/system/oem/02_hadron_layout.yaml): /var
     # and the machine ID outlive a reboot. cloud-init (seed): its file in
     # /etc is back, its command didn't run again.
@@ -186,6 +188,7 @@ check() {
     [[ ${after} == "${before}"$'\n'"${before}"$'\nwritten\n1' ]] ||
         die "after a reboot, expected the machine ID twice, then 'written' and 1 (cloud-init), got: ${after}"
     kairos/hadron/test.sh node
+    kairos/hadron/test.sh wx
 }
 
 case "${1:-}" in

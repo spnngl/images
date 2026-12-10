@@ -34,6 +34,15 @@ Read each at the version `docker-bake.hcl` pins.
   <https://docs.cloud-init.io/en/latest/reference/modules.html>.
 - Hadron's toolchain image, `ghcr.io/kairos-io/hadron-toolchain` at
   `HADRON_VERSION`: Python and what builds cloud-init.
+- CIS: kairos-init's `pkg/stages/` (`cisHardening`) and
+  `pkg/bundled/cloudconfigs/` (`34_cis_faillock_reset.yaml`,
+  `35_cis_boot.yaml`); fedora-coreos' OpenSCAP tailoring
+  (`bootc/fedora-coreos/sysroot/system/usr/share/xml/scap/fedora-coreos/tailoring.xml`).
+- auditd: `github.com/linux-audit/audit-userspace` at Hadron's release
+  (`init.d/augenrules`, `audisp/plugins/syslog/`).
+- Static tools: `github.com/jqlang/jq` and `github.com/nushell/nushell`
+  releases at `JQ` and `NUSHELL`; grype, this repository's
+  `containers/grype`.
 
 ## Decisions
 
@@ -151,7 +160,99 @@ policy is made to both.
 - `system/usr/lib/sysusers.d/rootless.conf`,
   `system/usr/lib/tmpfiles.d/rootless.conf`: the home is
   `/home/rootless`, persistent here, not `/var/home`.
+- `system/etc/issue`, `system/etc/issue.net`,
+  `system/etc/profile.d/tmout.sh`,
+  `system/usr/lib/sysctl.d/{990-cis,995-ipv6,996-bbr,997-netdev}.conf`.
+- `system/usr/lib/modprobe.d/hardening.conf`: not `usb-storage`, `uas`
+  nor `squashfs`, which Hadron's kernel builds in.
+- `system/etc/audit/rules.d/*.rules`: not NetworkManager's folders
+  ("CIS").
+- `system/usr/libexec/{grype-scan,audit-metrics,zram-metrics,wx-remount}`,
+  their units, `system/usr/share/nushell/prometheus.nu` and
+  `system/usr/share/grype/ignore.yaml`: rewritten where the bases differ
+  ("Tools", "W^X", "Swap").
 - `vm/usr/lib/systemd/network/99-vm-dhcp.network`.
+
+### CIS
+
+Two sets, kairos-init's (`--fips`, its CIS hardening) and fedora-coreos'
+(its OpenSCAP tailoring, CIS Fedora level 2), copied after it: where
+both write a key, ours is what remains.
+
+- `net.ipv4.conf.all.rp_filter`: kairos-init sets `2`. The kernel applies
+  the higher of `all` and the link's, so Cilium's links, which it sets to
+  `0`, would filter in loose mode (egress gateway, asymmetric return
+  paths). `990-cis.conf`, read after `99-kairos-cis.conf`, sets `all` to
+  `0`; `default` keeps `2` for the node's own links.
+- auditd: our rules alone. kairos-init's `50-kairos.rules` holds rules
+  ours hold too: auditctl refuses each one ("Rule exists"), and exits 1
+  even with `-c`, which fails `audit-rules.service`. Ours cover it but
+  for the watches of files Hadron lacks (SELinux, `faillog`, `tallylog`)
+  and `/etc/networks`. Not NetworkManager's folders either: the kernel
+  refuses a watch whose parent folder is missing; Hadron's network,
+  `/etc/systemd/network`, is watched instead. The syslog plugin sends the
+  records to the journal; `systemd-journald-audit.socket`, which copies
+  the kernel's, is masked.
+- PAM: `nullok` off `pam_unix`, `pam_loginuid` required (a session
+  without a login uid would escape the rules, which skip `auid=unset`).
+  No `pam_tty_audit`: Hadron has none.
+- Kept as kairos-init sets them: `fs.suid_dumpable = 0` and core dumps
+  off for login sessions (Hadron has no systemd-coredump:
+  `kernel.core_pattern` is `|/bin/false`); `PASS_MAX_DAYS 60`, which
+  applies to accounts `useradd` makes, none here (`rootless` comes from
+  sysusers, its password never expires: a check); Hadron's `UMASK 077`
+  and `/etc/profile`'s `umask 027`; journald's `Storage=persistent`
+  `Compress=yes`; the module blocklist, pwquality, faillock, pwhistory,
+  `su` to `wheel`, `34_cis_faillock_reset.yaml`, `35_cis_boot.yaml`.
+- Not ported from fedora-coreos: `coredump.conf.d` (no systemd-coredump),
+  `securetty` (no PAM module reads it, and Hadron has none),
+  `profile.d/umask.sh` (`/etc/profile` sets it), `journald.conf`
+  (kairos-init's), chrony (systemd-timesyncd, `timesyncd.conf.d`, with
+  fedora-coreos' servers).
+
+### W^X
+
+As fedora-coreos: nothing writable at runtime is executed.
+`wx-remount` remounts every read-write mount of a filesystem holding
+files (`findmnt`), `bind,nosuid,nodev,noexec`: Kairos' layout and
+kairos-init's binds change between releases, and a new one must not stay
+exec. It runs after `cos-setup-fs.service`, Kairos' fs stage, itself
+after `local-fs.target`; mounts made later (logind's `/run/user`)
+keep their flags.
+
+An exception is a bind mount with `exec`, ordered after `wx-remount`:
+
+- `/var/lib/cloud` (`var-lib-cloud.mount`): cloud-init executes runcmd
+  and its scripts from there, and skips one it can't execute; Cluster
+  API's kubeadm bootstrap is a runcmd. Only root writes there.
+
+### Swap
+
+fedora-coreos' zram swap, 20% of RAM, zstd level 5, without
+zram-generator, which Hadron lacks: `zram-swap.service` sets the device
+up through sysfs (`algorithm_params`, Linux 6.12 and later).
+
+### Tools
+
+`jq` and `nu` (static, upstream's releases, checksums pinned) and
+`grype` (this repository's image) for the metrics units and the tests.
+Hadron has no package database: grype finds Go modules, Python packages
+and binaries by their version strings. Its scan skips the writable
+mounts, the node's data. `audit-metrics` reads the kernel's HZ from
+`/proc/config.gz`, Hadron's kernel shipping no config file.
+
+### Journal
+
+Persistent, as kairos-init sets it (`Storage=persistent`). After the
+switch root, PID 1 stops the initrd's journald and `Restart=` starts the
+system's (systemd 262, both arches). That restart is no job:
+`systemd-journal-flush.service`'s `After=systemd-journald.service`
+doesn't wait for it. On a slow boot (emulated amd64, 5 s for the old
+journald to exit) `journalctl --flush` ran first and failed ("Failed to
+connect to Varlink socket: Connection refused": journald listens on
+`io.systemd.journal` itself, not through a socket unit); the journal
+stayed in `/run`. A drop-in retries the flush each second, about 30 s at
+most (systemd `src/journal/journalctl-varlink.c`, `action_flush_to_var`).
 
 ### Test VM
 
@@ -161,7 +262,7 @@ otherwise. cloud-init reads a NoCloud seed, `seed.iso` (`xorriso`), as
 it reads a cloud's user data: a test key, through an sshd drop-in that
 sorts before `00-hardening.conf` and adds `/etc/ssh/vm-test-keys/%u` to
 `AuthorizedKeysFile`, and a file and a command whose results `check`
-reads after a reboot. Not QEMU's `vvfat` folder disk: with one attached,
+reads after a reboot (`runcmd` also proves the W^X exception). Not QEMU's `vvfat` folder disk: with one attached,
 the first boot's layout stage doesn't add `COS_PERSISTENT` and immucore
 fails (`resolving mount source for label "COS_PERSISTENT": partition not
 found`).

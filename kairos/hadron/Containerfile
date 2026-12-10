@@ -15,6 +15,64 @@ FROM ghcr.io/kairos-io/hadron-toolchain:${HADRON_VERSION} AS toolchain
 # Mounted by the system stage alone: kairos-init doesn't stay in the image.
 FROM quay.io/kairos/kairos-init:${KAIROS_VERSION} AS kairos-init
 
+# grype, this repository's image of it (containers/grype): a static build,
+# for grype.timer (REFERENCES.md, "Tools").
+FROM ghcr.io/spnngl/images/grype:0.122.1 AS grype
+
+# jq and Nushell, upstream's static builds, in /out (REFERENCES.md,
+# "Tools"): Hadron packages neither. jq for the scripts and the tests,
+# Nushell for usr/libexec's metric scripts.
+FROM toolchain AS tools
+ARG TARGETARCH
+ARG JQ_VERSION
+ARG JQ_CHECKSUM
+ARG NUSHELL_VERSION
+ARG NUSHELL_CHECKSUM
+# Nushell names its builds by Rust target (x86_64, aarch64), jq by Go's
+# GOARCH, as TARGETARCH (amd64, arm64).
+ARG NUSHELL_ARCH_AMD64=${TARGETARCH/amd64/x86_64}
+ARG NUSHELL_ARCH=${NUSHELL_ARCH_AMD64/arm64/aarch64}
+
+SHELL ["/bin/bash", "-xeuo", "pipefail", "-c"]
+
+# Each release's checksum file, pinned by --checksum (a release whose
+# assets change fails the build), then this platform's asset, checked
+# against it below. jq's license from its tag (text, not pinned):
+# its binary comes alone.
+ADD --link --checksum=sha256:${JQ_CHECKSUM} \
+    https://github.com/jqlang/jq/releases/download/jq-${JQ_VERSION}/sha256sum.txt /dl/jq/
+ADD --link \
+    https://github.com/jqlang/jq/releases/download/jq-${JQ_VERSION}/jq-linux-${TARGETARCH} /dl/jq/
+ADD --link \
+    https://raw.githubusercontent.com/jqlang/jq/jq-${JQ_VERSION}/COPYING /dl/jq/
+ADD --link --checksum=sha256:${NUSHELL_CHECKSUM} \
+    https://github.com/nushell/nushell/releases/download/${NUSHELL_VERSION}/SHA256SUMS /dl/nushell/
+ADD --link \
+    https://github.com/nushell/nushell/releases/download/${NUSHELL_VERSION}/nu-${NUSHELL_VERSION}-${NUSHELL_ARCH}-unknown-linux-musl.tar.gz /dl/nushell/
+
+# Each asset checked against its line of the checksum file, by file name
+# (sha256sum -c of no line passes). Nushell's plugins stay out: the
+# scripts use none.
+RUN <<EORUN
+verify() {
+    sum="$(awk -v f="$3" '$2 == f || $2 == "*" f { print $1 }' "/dl/$1/$2")"
+    [[ -n ${sum} ]]
+    echo "${sum}  /dl/$1/$3" | sha256sum -c -
+}
+verify jq sha256sum.txt "jq-linux-${TARGETARCH}"
+nushell="nu-${NUSHELL_VERSION}-${NUSHELL_ARCH}-unknown-linux-musl"
+verify nushell SHA256SUMS "${nushell}.tar.gz"
+mkdir -p /tmp/nushell
+tar -xzf "/dl/nushell/${nushell}.tar.gz" -C /tmp/nushell
+install -D -m 0755 "/dl/jq/jq-linux-${TARGETARCH}" /out/usr/bin/jq
+install -D -m 0755 "/tmp/nushell/${nushell}/nu" /out/usr/bin/nu
+install -D -m 0644 /dl/jq/COPYING /out/usr/share/doc/jq/COPYING
+install -D -m 0644 "/tmp/nushell/${nushell}/LICENSE" /out/usr/share/doc/nushell/LICENSE
+# The release asked for, run on the platform built for.
+/out/usr/bin/jq --version | grep -Fx "jq-${JQ_VERSION}"
+/out/usr/bin/nu --version | grep -Fx "${NUSHELL_VERSION}"
+EORUN
+
 # Layers, each stage FROM the one before (REFERENCES.md, "Layers"):
 # - system: Hadron made a Kairos image, and sysroot/system/;
 # - cloud-init: Python, cloud-init, and sysroot/cloud-init/;
@@ -58,6 +116,10 @@ done
 rm -rf /var/log/kairos
 EORUN
 
+COPY --link --from=tools /out/ /
+COPY --link --from=grype /usr/bin/grype /usr/bin/grype
+COPY --link --from=grype /usr/share/doc/grype/ /usr/share/doc/grype/
+
 # After kairos-init, so that editing sysroot/ keeps its layer cached.
 COPY --link ./sysroot/system/ /
 
@@ -69,6 +131,40 @@ chmod 0440 /etc/sudoers.d/{00-defaults,99-rootless}
 visudo -c
 chmod 0700 /etc/ssh/sshd_config.d
 chmod 0600 /etc/ssh/sshd_config.d/*.conf
+chmod 0755 /usr/libexec/{wx-remount,zram-swap,grype-scan,audit-metrics,zram-metrics}
+
+# PAM (Hadron's files/pam, as kairos-init leaves them; /etc/pam.d is the
+# image's at each boot). Each sed checked: a line upstream changed must
+# not pass unnoticed.
+# - No empty password (CIS no_empty_passwords): nullok off pam_unix's
+#   auth and password lines.
+[[ "$(grep -cE '^(auth|password)\s.*\spam_unix\.so\s.*\snullok(\s|$)' /etc/pam.d/system-auth)" = 2 ]]
+sed -i -E '/^(auth|password)\s.*\spam_unix\.so\s/ s/\s+nullok(\s|$)/\1/' /etc/pam.d/system-auth
+! grep -rnw nullok /etc/pam.d || exit 1
+# - pam_loginuid required, not optional: a session without its login uid
+#   would escape the audit rules, which skip auid=unset
+#   (etc/audit/rules.d/10-base.rules).
+[[ "$(grep -cE '^session\s+optional\s+pam_loginuid\.so$' /etc/pam.d/system-login)" = 1 ]]
+sed -i -E 's/^session(\s+)optional(\s+)pam_loginuid\.so$/session\1required\2pam_loginuid.so/' /etc/pam.d/system-login
+[[ "$(grep -cE '^session\s+required\s+pam_loginuid\.so$' /etc/pam.d/system-login)" = 1 ]]
+
+# Audit events to the journal too, through the syslog plugin. Fail if the
+# plugin's line was not found.
+sed -i 's/^active = no$/active = yes/' /etc/audit/plugins.d/syslog.conf
+grep -qx 'active = yes' /etc/audit/plugins.d/syslog.conf
+# Once: journald's audit socket copies the kernel's records into the journal
+# too, keystrokes included. Masked: a preset would enable it again
+# (journald.conf(5), Audit=).
+systemctl mask systemd-journald-audit.socket
+
+# Audit rules: etc/audit/rules.d/ alone, not kairos-init's 50-kairos.rules
+# (REFERENCES.md, "CIS"): auditctl exits 1 on each rule both hold ("Rule
+# exists"), and audit-rules.service fails. 51-cis-x86_64.rules names
+# syscalls only x86_64 has: auditctl refuses one it doesn't know.
+rm /etc/audit/rules.d/50-kairos.rules
+if [[ "$(uname -m)" != x86_64 ]]; then rm /etc/audit/rules.d/51-cis-x86_64.rules; fi
+chmod 0750 /etc/audit/rules.d
+chmod 0640 /etc/audit/rules.d/*.rules
 
 # The image's kernel arguments (usr/lib/hadron/kargs.d) into Kairos' GRUB
 # config.
@@ -191,6 +287,21 @@ FROM cloud-init AS image
 # Files of one platform: their units carry a condition on it
 # (ConditionVirtualization=, or Virtualization= for networkd).
 COPY --link ./sysroot/vm/ /
+
+# Inherited; repeated for hadolint, which loses it at a FROM.
+SHELL ["/bin/bash", "-xeuo", "pipefail", "-c"]
+
+# CIS 6.3.3.10: each setuid or setgid program, all in /usr (/bin and /sbin
+# link there), its own rule. Here, once every layer's files are in.
+RUN <<EORUN
+find /usr -xdev -type f -perm /6000 | sort | while read -r f; do
+    for a in b32 b64; do
+        echo "-a always,exit -F arch=${a} -F path=${f} -F perm=x -F auid>=1000 -F auid!=unset -k privileged"
+    done
+done > /etc/audit/rules.d/52-privileged.rules
+test -s /etc/audit/rules.d/52-privileged.rules
+chmod 0640 /etc/audit/rules.d/52-privileged.rules
+EORUN
 
 # goss, upstream's static build, as fedora-coreos': the goss stage mounts
 # its binary alone, so that the image doesn't see it. test.sh takes the

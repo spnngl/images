@@ -2,8 +2,9 @@
 # Tests of kairos/hadron on the test VM (vm.sh up): goss suites, in test/,
 # one file per layer and suite.
 #
-# Usage: [ARCH=amd64|arm64] kairos/hadron/test.sh node
-#   node  the booted node: kernel, layout, users, sshd, network
+# Usage: [ARCH=amd64|arm64] kairos/hadron/test.sh node|wx
+#   node  the booted node: kernel, layout, users, sshd, network, CIS
+#   wx    W^X: noexec mounts and their exceptions
 # ARCH picks the VM, as vm.sh's.
 set -euo pipefail
 
@@ -14,7 +15,7 @@ die() {
     exit 1
 }
 
-[[ ${1:-} == node ]] || die "usage: [ARCH=amd64|arm64] $0 node"
+[[ ${1:-} =~ ^(node|wx)$ ]] || die "usage: [ARCH=amd64|arm64] $0 node|wx"
 command -v docker >/dev/null || die "docker not found: install docker with its buildx plugin"
 docker buildx version >/dev/null 2>&1 || die "docker buildx not found: https://docs.docker.com/build/concepts/overview/#install-buildx"
 
@@ -40,9 +41,10 @@ mv "${tmp}/goss-bin/usr/bin/goss" "${tmp}/goss"
 rm -rf "${tmp}/goss-bin"
 chmod 0755 "${tmp}/goss"
 
-# Runs as root on the VM, the suite's files on stdin, from a tmpfs of its
-# own that goes away with the run. One check at a time: some change state,
-# then restore it.
+# Runs as root on the VM, the suite's files on stdin. W^X makes every
+# writable mount noexec: goss runs from a tmpfs of its own, exec, mounted
+# after wx-remount, that goes away with the run. One check at a time: some
+# change state, then restore it.
 # shellcheck disable=SC2016 # Expanded on the VM.
 run='set -euo pipefail
 d=/run/goss

@@ -90,6 +90,99 @@ command:
           [ "${rc}" = 255 ]'
     exit-status: 0
     timeout: 30000
+  # usr/lib/sysctl.d: each of our keys has our value, none overridden
+  # (kairos-init's 99-kairos-cis.conf sorts before ours). A glob key
+  # (conf.*) isn't one sysctl reads back.
+  our sysctl settings hold:
+    exec: |
+      grep -hE '^[a-z]' /usr/lib/sysctl.d/99[0-9]-*.conf | grep -v '\*' |
+          while IFS=' =' read -r key value; do
+              [ "$(sysctl -n "${key}")" = "${value}" ] || { echo "${key}: $(sysctl -n "${key}")"; exit 1; }
+          done
+    exit-status: 0
+    stdout: {have-len: 0}
+  # 990-cis.conf over kairos-init's 2 for all: Cilium's links filter in
+  # the kernel's higher of all and the link's. default keeps kairos-init's.
+  rp_filter is off for all links, strict for new ones:
+    exec: sysctl -n net.ipv4.conf.all.rp_filter net.ipv4.conf.default.rp_filter
+    exit-status: 0
+    stdout: ["/^0$/", "/^2$/"]
+  # usr/lib/modprobe.d/hardening.conf: modprobe runs /bin/false instead.
+  blocked modules don't load:
+    exec: |
+      sed -n 's/^install \([^ ]*\) \/bin\/false$/\1/p' /usr/lib/modprobe.d/hardening.conf |
+          while read -r m; do
+              modprobe -n -v "${m}" 2>&1 | grep -q '^install /bin/false' || { echo "${m}"; exit 1; }
+          done
+    exit-status: 0
+    stdout: {have-len: 0}
+  # Our rules loaded and locked (-e 2). A rule auditctl refused fails
+  # audit-rules.service: no failed unit.
+  audit rules are locked:
+    exec: auditctl -s
+    exit-status: 0
+    stdout: ["/^enabled 2$/"]
+  # Every key of our rules, and the rule that leaves services and pods
+  # out (10-base.rules). auditctl -l prints a syscall rule's key as -F.
+  audit rules of every file are loaded:
+    exec: |
+      l=$(auditctl -l)
+      keys='time-change system-locale identity logins session scope access perm_mod mounts delete perm_chng usermod kernel_modules privileged user_emulation'
+      for k in ${keys}; do
+          grep -qE -- "(-k |key=)${k}\$" <<<"${l}" || { echo "${k}"; exit 1; }
+      done
+      grep -q -- '-a never,task -F auid=-1' <<<"${l}" || { echo 'task,never'; exit 1; }
+    exit-status: 0
+    stdout: {have-len: 0}
+  # auditd's records go to the journal through the syslog plugin, not
+  # the kernel's audit socket, which would log every record twice.
+  journald doesn't read the kernel's audit socket:
+    exec: systemctl is-enabled systemd-journald-audit.socket
+    exit-status: 1
+    stdout: [masked]
+  # The journal is on disk this boot: journald writes the flag once it
+  # flushed /run to /var/log/journal (systemd-journal-flush.service.d).
+  journal is persistent:
+    exec: test -e /run/systemd/journal/flushed
+    exit-status: 0
+  # audisp-syslog logs without an identifier: found by its command.
+  audit records reach the journal:
+    exec: journalctl -b _COMM=audisp-syslog -n 1 -q --no-pager | grep -q 'type='
+    exit-status: 0
+  # An expired password would block key logins too (PAM's account stack).
+  rootless's password never expires:
+    exec: chage -l rootless
+    exit-status: 0
+    stdout: ["/^Password expires\\s*: never$/", "/^Account expires\\s*: never$/"]
+  # etc/profile.d/tmout.sh, and Hadron's umask, in a login shell.
+  a login shell has TMOUT, read-only, and umask 027:
+    exec: |
+      sudo -u rootless bash -lc 'echo "${TMOUT}"; umask; if (TMOUT=0) 2>/dev/null; then echo writable; fi'
+    exit-status: 0
+    stdout: ["/^900$/", "/^0027$/", "!writable"]
+  # usr/lib/systemd/timesyncd.conf.d/10-servers.conf: Hadron's fallback
+  # servers are Google's only.
+  timesyncd uses our servers:
+    exec: timedatectl show-timesync -p SystemNTPServers --value
+    exit-status: 0
+    stdout: ["/^time.cloudflare.com time.google.com$/"]
+  # zram-swap.service: zram0, zstd, the only swap.
+  swap is zram0, zstd:
+    exec: |
+      swapon --show=NAME,PRIO --noheadings
+      cat /sys/block/zram0/comp_algorithm
+    exit-status: 0
+    stdout: ["/^/dev/zram0 +100$/", "[zstd]"]
+  # The metrics units, run once: their output for node-exporter, 0644.
+  audit-metrics and zram-metrics write their metrics:
+    exec: |
+      systemctl start audit-metrics.service zram-metrics.service || exit 1
+      stat -c '%n %a' /var/lib/audit-metrics/audit.prom /var/lib/zram-metrics/zram.prom
+      grep -c '^audit_' /var/lib/audit-metrics/audit.prom >/dev/null
+      grep -c '^zram_' /var/lib/zram-metrics/zram.prom >/dev/null
+    exit-status: 0
+    stdout: ["/^/var/lib/audit-metrics/audit.prom 644$/", "/^/var/lib/zram-metrics/zram.prom 644$/"]
+    timeout: 120000
   no failed unit:
     exec: systemctl --failed --no-legend
     exit-status: 0
@@ -115,6 +208,11 @@ user:
   kairos: {exists: false}
 
 service:
+  auditd: {running: true}
+  systemd-timesyncd: {running: true}
+  grype.timer: {running: true}
+  audit-metrics.timer: {running: true}
+  zram-metrics.timer: {running: true}
   sshd: {running: true}
   systemd-networkd: {running: true}
   systemd-resolved: {running: true}
