@@ -4,11 +4,12 @@
 # (TCG) otherwise.
 #
 # Usage: [ARCH=amd64|arm64] kairos/hadron/vm.sh <command>
-#   disk    build the test disk: disk-image.sh with a config giving
-#           `rootless` a throwaway SSH key (stops the VM)
-#   up      boot a fresh VM from the test disk (replaces a running one)
+#   disk    build the test disk: disk-image.sh (stops the VM)
+#   up      boot a fresh VM from the test disk (replaces a running one),
+#           with a NoCloud seed giving `rootless` a throwaway SSH key
 #   check   boot a fresh VM and run the build check on it (AGENTS.md):
-#           test.sh node, then a reboot keeps /var and the machine ID
+#           test.sh node, then a reboot keeps /var and the machine ID,
+#           and cloud-init replays its files, not its commands
 #   ssh     run a command on the VM, or a script read from stdin when there
 #           is no command
 #   reboot  reboot the VM, wait until it answers over SSH again
@@ -52,38 +53,59 @@ ssh_vm() {
 }
 
 disk() {
-    command -v ssh-keygen >/dev/null || die "ssh-keygen not found: install OpenSSH"
     # The VM holds a lock on its backing disk.
     down_vm
     mkdir -p "${dir}"
+    kairos/hadron/disk-image.sh "${arch}" "${dir}/disk.qcow2"
+}
+
+# The NoCloud seed, seed.iso, an ISO 9660 disk labelled cidata, made from
+# the folder seed/: cloud-init's user data, as a cloud's. Not QEMU's vvfat
+# folder disk: with it, yip's layout plugin doesn't add COS_PERSISTENT on
+# first boot, and the boot fails (REFERENCES.md, "Test VM").
+seed() {
     [[ -f ${dir}/key ]] || ssh-keygen -q -t ed25519 -N '' -C vm-test -f "${dir}/key"
+    rm -rf "${dir}/seed"
+    mkdir -p "${dir}/seed"
+    cat >"${dir}/seed/meta-data" <<EOF
+instance-id: vm-test-${arch}
+local-hostname: hadron-${arch}
+EOF
     # sshd reads keys from the image only (sysroot/system/etc/ssh/
     # sshd_config.d/00-hardening.conf): the test key gets its own folder,
     # through a drop-in sorting before 00-hardening.conf (sshd keeps the
     # first AuthorizedKeysFile). Not /etc/ssh/authorized_keys:
-    # test/system/node.yaml checks that sshd ignores it. Written in the
-    # initramfs, before sshd starts.
-    cat >"${dir}/cloud-config.yaml" <<EOF
+    # test/system/node.yaml checks that sshd ignores it. cloud-init's
+    # network stage writes them before sshd starts.
+    # /etc/vm-test and /var/lib/vm-test: check's proof that cloud-init
+    # writes its files at every boot (/etc is in RAM), its commands once.
+    cat >"${dir}/seed/user-data" <<EOF
 #cloud-config
-stages:
-  initramfs:
-    - name: vm.sh test key
-      files:
-        - path: /etc/ssh/sshd_config.d/0-vm-test.conf
-          permissions: 0600
-          content: |
-            AuthorizedKeysFile /usr/lib/ssh/authorized_keys/%u /etc/ssh/vm-test-keys/%u
-        - path: /etc/ssh/vm-test-keys/rootless
-          permissions: 0644
-          content: |
-            $(cat "${dir}/key.pub")
+write_files:
+  - path: /etc/ssh/sshd_config.d/0-vm-test.conf
+    permissions: "0600"
+    content: |
+      AuthorizedKeysFile /usr/lib/ssh/authorized_keys/%u /etc/ssh/vm-test-keys/%u
+  - path: /etc/ssh/vm-test-keys/rootless
+    permissions: "0644"
+    content: |
+      $(cat "${dir}/key.pub")
+  - path: /etc/vm-test/write-files
+    content: |
+      written
+runcmd:
+  - mkdir -p /var/lib/vm-test
+  - echo \$((\$(cat /var/lib/vm-test/runcmd 2>/dev/null || echo 0) + 1)) >/var/lib/vm-test/runcmd
 EOF
-    kairos/hadron/disk-image.sh "${arch}" "${dir}/disk.qcow2" "${dir}/cloud-config.yaml"
+    rm -f "${dir}/seed.iso"
+    xorriso -as mkisofs -quiet -volid cidata -joliet -rock -output "${dir}/seed.iso" "${dir}/seed"
 }
 
 up() {
     command -v "${qemu}" >/dev/null || die "${qemu} not found: brew install qemu (macOS), or sudo apt-get install qemu-system"
     command -v qemu-img >/dev/null || die "qemu-img not found: brew install qemu (macOS), or sudo apt-get install qemu-utils"
+    command -v ssh-keygen >/dev/null || die "ssh-keygen not found: install OpenSSH"
+    command -v xorriso >/dev/null || die "xorriso not found: brew install xorriso (macOS), or sudo apt-get install xorriso"
     [[ -f ${dir}/disk.qcow2 ]] || die "${dir}/disk.qcow2 not found, run: ARCH=${arch} ${self} disk"
     down_vm
 
@@ -113,6 +135,7 @@ up() {
     qemu-img create -q -f qcow2 -b disk.qcow2 -F qcow2 "${dir}/overlay.qcow2" 40G
     cp "${fw}/${vars}" "${dir}/vars.fd"
     : >"${dir}/console.log"
+    seed
 
     # virtio disk and NIC, as OpenStack's defaults.
     "${qemu}" \
@@ -120,6 +143,7 @@ up() {
         -drive "if=pflash,format=raw,readonly=on,file=${fw}/${code}" \
         -drive "if=pflash,format=raw,file=${dir}/vars.fd" \
         -drive "if=virtio,format=qcow2,file=${dir}/overlay.qcow2" \
+        -drive "if=virtio,format=raw,read-only=on,file=${dir}/seed.iso" \
         -netdev "user,id=net0,hostfwd=tcp:127.0.0.1:${ssh_port}-:22,hostfwd=tcp:127.0.0.1:${api_port}-:6443" \
         -device virtio-net-pci,netdev=net0 \
         -device virtio-rng-pci \
@@ -152,14 +176,15 @@ check() {
     up
     kairos/hadron/test.sh node
     # The layout (sysroot/system/system/oem/02_hadron_layout.yaml): /var
-    # and the machine ID outlive a reboot.
+    # and the machine ID outlive a reboot. cloud-init (seed): its file in
+    # /etc is back, its command didn't run again.
     local before after
     before=$(ssh_vm 'cat /etc/machine-id' </dev/null)
     ssh_vm 'sudo install -D -m 0644 /etc/machine-id /var/lib/vm-test/machine-id' </dev/null
     "${self}" reboot
-    after=$(ssh_vm 'cat /etc/machine-id /var/lib/vm-test/machine-id' </dev/null)
-    [[ ${after} == "${before}"$'\n'"${before}" ]] ||
-        die "the machine ID, then /var/lib/vm-test's copy, changed on reboot: ${before}, then ${after}"
+    after=$(ssh_vm 'cat /etc/machine-id /var/lib/vm-test/machine-id /etc/vm-test/write-files /var/lib/vm-test/runcmd' </dev/null)
+    [[ ${after} == "${before}"$'\n'"${before}"$'\nwritten\n1' ]] ||
+        die "after a reboot, expected the machine ID twice, then 'written' and 1 (cloud-init), got: ${after}"
     kairos/hadron/test.sh node
 }
 
@@ -186,7 +211,7 @@ reboot)
 log) cat "${dir}/console.log" ;;
 down)
     down_vm
-    rm -f "${dir}"/{overlay.qcow2,vars.fd,console.log,qemu.pid}
+    rm -rf "${dir}"/{overlay.qcow2,vars.fd,console.log,qemu.pid,seed,seed.iso}
     ;;
 *) die "usage: [ARCH=amd64|arm64] $0 disk|up|check|ssh [command...]|reboot|log|down" ;;
 esac

@@ -51,8 +51,8 @@ command:
     exec: passwd -S root
     exit-status: 0
     stdout: [/^root L /]
-  # etc/hostname, while nothing replaced it (the test VM): its wildcards
-  # filled from the machine ID.
+  # etc/hostname, while nothing replaced it (cloud-init, when a datasource
+  # gives a hostname): its wildcards filled from the machine ID.
   the default hostname is the machine's:
     exec: "! grep -qxF 'node-????-????' /etc/hostname || hostname | grep -xE 'node-[0-9a-f]{4}-[0-9a-f]{4}'"
     exit-status: 0

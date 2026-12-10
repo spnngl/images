@@ -1,0 +1,39 @@
+#!/usr/bin/python3
+"""Start one stage of cloud-init and wait for it, without netcat.
+
+cloud-init-main.service runs every stage in one process, each when its
+unit asks on a Unix socket, /run/cloud-init/share/<stage>.sock: the unit
+sends "start", cloud-init runs the stage, then replies with a shell
+command that prints its status and exits with its code
+(cloudinit/socket.py, SocketSync). Upstream's units do this with
+`echo "start" | nc -U <socket> | sh`; Hadron has no nc. The
+Containerfile's cloud-init-build stage points the units here instead, as
+cloud-init's doc suggests for a distribution without OpenBSD's netcat
+(doc/rtd/reference/breaking_changes.rst).
+
+Usage: cloud-init-stage local|network|config|final
+"""
+
+import socket
+import subprocess
+import sys
+
+STAGES = ("local", "network", "config", "final")
+
+
+def main() -> int:
+    if len(sys.argv) != 2 or sys.argv[1] not in STAGES:
+        print(f"usage: {sys.argv[0]} {'|'.join(STAGES)}", file=sys.stderr)
+        return 2
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+        sock.connect(f"/run/cloud-init/share/{sys.argv[1]}.sock")
+        sock.sendall(b"start")
+        # cloud-init closes the connection after its reply.
+        reply = b"".join(iter(lambda: sock.recv(4096), b""))
+    # The reply is `echo '<status>'; exit <code>;`, run as upstream's
+    # units run it.
+    return subprocess.run(["sh"], input=reply, check=False).returncode
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -27,6 +27,13 @@ Read each at the version `docker-bake.hcl` pins.
   REFERENCES.md, "Kernel arguments".
 - goss: `github.com/goss-org/goss` at the tag of the Containerfile's
   `goss-bin` stage and `test.sh`.
+- cloud-init: `github.com/canonical/cloud-init` at `CLOUD_INIT`'s tag
+  (`meson.build`, `systemd/*.tmpl`, `cloudinit/socket.py`,
+  `cloudinit/distros/arch.py`, `cloudinit/config/cc_*.py`;
+  `doc/rtd/reference/breaking_changes.rst`); modules:
+  <https://docs.cloud-init.io/en/latest/reference/modules.html>.
+- Hadron's toolchain image, `ghcr.io/kairos-io/hadron-toolchain` at
+  `HADRON_VERSION`: Python and what builds cloud-init.
 
 ## Decisions
 
@@ -51,7 +58,44 @@ cloud-init owns the node's user data: Cluster API's kubeadm bootstrap
 writes cloud-init. Kairos' `00_datasource.yaml` reads the same
 datasource; one reader only, so it goes. Its other configs that act on
 user data or set a user, a hostname or the network go with it
-(Containerfile).
+(Containerfile). No Kairos config on the disk either
+(`no_default_cloud_config`): credentials come from cloud-init.
+
+Hadron ships no Python. The toolchain image of the same release has it,
+built for musl against the base's OpenSSL: the image takes its
+interpreter, `libffi` and standard library, less what only builds with
+it (`ensurepip`, `idlelib`, `tkinter`, pip). Python then uses the base's
+FIPS provider, not the toolchain's newer OpenSSL.
+
+cloud-init is built from its tag with meson, its dependencies from
+pip-compile locks with hashes (`cloud-init/*.txt`, Renovate's
+`pip-compile` manager regenerates them from the `.in` files), wheels
+only. Left out of upstream's requirements: `oauthlib` (MAAS, webhook
+reporting) and `jsonschema` (the optional schema check, whose `rpds-py`
+is Rust).
+
+- Upstream's units start each stage with `nc -U`; Hadron has no netcat.
+  `usr/lib/hadron/cloud-init-stage` speaks the same socket protocol, as
+  upstream's breaking changes suggest for a distribution without
+  OpenBSD's netcat.
+- `cloud.cfg` is the image's, not meson's render of upstream's template
+  for an unknown distribution. `distro: arch`: systemd's tools only, it
+  writes `/etc/hostname`, reads it back and applies it with
+  `hostnamectl`. Not `photon`: it reads the hostname with `hostname -f`,
+  which Hadron's coreutils rejects, and the boot ends `degraded`.
+- Modules: only what Cluster API's kubeadm bootstrap uses. `/etc` is in
+  RAM: the modules writing there run `always`, from the instance's
+  cached user data; `runcmd` (kubeadm) runs once per instance, its
+  record in persistent `/var/lib/cloud`. The hostname's record is
+  removed at boot (`usr/lib/tmpfiles.d/cloud-init-hostname.conf`), or
+  `set_hostname` would see nothing to set on the RAM `/etc/hostname`.
+- Datasources: `ConfigDrive` and `OpenStack` (Cluster API's VMs),
+  `NoCloud` (`vm.sh`). The network is the image's networkd files.
+
+The `check` stage runs upstream's unit tests on the image's Python:
+upstream tests on glibc and older Pythons. Each test deselected in
+`test/cloud-init/deselect.txt` carries its reason (a Python change, an
+order or timing dependence under `pytest -n auto` and emulation).
 
 ### Layout
 
@@ -113,10 +157,14 @@ policy is made to both.
 
 `vm.sh` boots the disk under QEMU on this host, EFI, accelerated when the
 host runs the architecture (HVF on macOS, KVM on Linux), emulated (TCG)
-otherwise. Its disk carries a test key in a Kairos config on `COS_OEM`,
-read by the initramfs: a release disk has none. The config adds an sshd
-drop-in that sorts before `00-hardening.conf` and adds
-`/etc/ssh/vm-test-keys/%u` to `AuthorizedKeysFile`.
+otherwise. cloud-init reads a NoCloud seed, `seed.iso` (`xorriso`), as
+it reads a cloud's user data: a test key, through an sshd drop-in that
+sorts before `00-hardening.conf` and adds `/etc/ssh/vm-test-keys/%u` to
+`AuthorizedKeysFile`, and a file and a command whose results `check`
+reads after a reboot. Not QEMU's `vvfat` folder disk: with one attached,
+the first boot's layout stage doesn't add `COS_PERSISTENT` and immucore
+fails (`resolving mount source for label "COS_PERSISTENT": partition not
+found`).
 
 ### Building amd64 on Apple Silicon
 

@@ -61,6 +61,8 @@ command:
   the initrd has musl's loader:
     exec: lsinitrd /boot/initrd | grep -E ' usr/lib/ld-musl-[^ ]+\.so\.1 -> libc\.so$'
     exit-status: 0
+    # goss' 10 s default isn't enough to unpack the initrd under emulation.
+    timeout: 120000
 
 group:
   # rootless's sudo group (usr/lib/sysusers.d/rootless.conf): Hadron's.

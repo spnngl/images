@@ -1,0 +1,4 @@
+# What builds and installs cloud-init (meson.build at the pinned tag).
+# Locked with hashes in build-requirements.txt: see that file's header.
+meson
+ninja

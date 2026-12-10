@@ -1,18 +1,23 @@
 # syntax=docker.io/docker/dockerfile:1
 
-# Hadron release and Kairos release, set by kairos/hadron/docker-bake.hcl,
-# which has no default to keep in sync.
+# Hadron release, Kairos release and cloud-init release, set by
+# kairos/hadron/docker-bake.hcl, which has no default to keep in sync.
 #
 # Available tags: https://github.com/kairos-io/hadron/pkgs/container/hadron-fips
 # and https://quay.io/repository/kairos/kairos-init?tab=tags
 ARG HADRON_VERSION
 ARG KAIROS_VERSION
 
+# Hadron's toolchain of the base's release: Python, which the base lacks
+# and cloud-init needs, and what builds cloud-init.
+FROM ghcr.io/kairos-io/hadron-toolchain:${HADRON_VERSION} AS toolchain
+
 # Mounted by the system stage alone: kairos-init doesn't stay in the image.
 FROM quay.io/kairos/kairos-init:${KAIROS_VERSION} AS kairos-init
 
 # Layers, each stage FROM the one before (REFERENCES.md, "Layers"):
 # - system: Hadron made a Kairos image, and sysroot/system/;
+# - cloud-init: Python, cloud-init, and sysroot/cloud-init/;
 # - image: the platforms' files (sysroot/vm/).
 FROM ghcr.io/kairos-io/hadron-fips:${HADRON_VERSION} AS system
 ARG HADRON_VERSION
@@ -70,7 +75,118 @@ chmod 0600 /etc/ssh/sshd_config.d/*.conf
 bash /run/kargs.sh
 EORUN
 
-FROM system AS image
+# Python as the image ships it, in /out: the toolchain's interpreter, its
+# libffi (the base has none; _ctypes needs it) and its standard library,
+# less what only builds or develops with it. It links against the base's
+# OpenSSL, whose FIPS provider it uses (test/cloud-init/build.yaml).
+FROM toolchain AS python
+
+SHELL ["/bin/bash", "-xeuo", "pipefail", "-c"]
+
+RUN <<EORUN
+py="python$(python3 -c 'import sys; print(*sys.version_info[:2], sep=".")')"
+mkdir -p /out/usr/bin /out/usr/lib
+cp -a /usr/bin/python3 "/usr/bin/${py}" /out/usr/bin/
+cp -a "/usr/lib/lib${py}.so.1.0" /usr/lib/libffi.so.8 "$(realpath /usr/lib/libffi.so.8)" /out/usr/lib/
+cp -a "/usr/lib/${py}" /out/usr/lib/
+# rm fails on a missing path: what the toolchain renamed shows.
+rm -r "/out/usr/lib/${py}"/{config-*-linux-musl,ensurepip,idlelib,tkinter,turtledemo,site-packages/pip,site-packages/pip-*.dist-info}
+EORUN
+
+# cloud-init and its dependencies, in /out (REFERENCES.md, "cloud-init").
+FROM toolchain AS cloud-init-build
+ARG CLOUD_INIT_VERSION
+ARG CLOUD_INIT_CHECKSUM
+
+SHELL ["/bin/bash", "-xeuo", "pipefail", "-c"]
+
+# --checksum: the tag must resolve to this commit. refs/tags/: upstream
+# has a branch of each release's name too, which a bare name resolves to.
+# No --keep-git-dir: meson reads the version from meson.build.
+ADD --link \
+    --checksum=${CLOUD_INIT_CHECKSUM} \
+    https://github.com/canonical/cloud-init.git#refs/tags/${CLOUD_INIT_VERSION} /src
+
+# The pip-compile locks of cloud-init/ (their headers say how to update
+# them), wheels only: no C extension built here. The dependencies go in
+# /out, under the toolchain's own site-packages path, the image's;
+# meson and ninja in /venv, which the image doesn't get. /venv/bin
+# comes last in PATH: python3 stays the toolchain's, which meson installs
+# cloud-init for, and which runs its templates (tools/render-template,
+# with the dependencies of /out).
+RUN --mount=type=bind,source=cloud-init,target=/run/cloud-init <<EORUN
+pip=(--disable-pip-version-check --root-user-action=ignore --require-hashes --no-deps --only-binary :all:)
+python3 -m venv /venv
+/venv/bin/pip install --no-cache-dir "${pip[@]}" -r /run/cloud-init/build-requirements.txt
+python3 -m pip install --no-cache-dir "${pip[@]}" --root /out --ignore-installed --no-compile -r /run/cloud-init/requirements.txt
+# The dependencies' commands (jsonpatch, normalizer...): cloud-init runs
+# none.
+rm -r /out/usr/bin
+
+site="$(python3 -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"
+export PATH="${PATH}:/venv/bin" PYTHONPATH="/out${site}"
+# libexecdir lib: the generator runs ds-identify from
+# /usr/lib/cloud-init/, for a distro cloud-init doesn't know
+# (systemd/cloud-init-generator.tmpl).
+meson setup /build /src --prefix=/usr --sysconfdir=/etc --libexecdir=lib \
+    -Dinit_system=systemd -Dbash_completion=false
+# Not the docs, the man pages, nor clean.d's install script: no tag.
+meson install -C /build --destdir /out --tags python-runtime,bin,config,systemd
+
+# The units start their stage with netcat (`nc -U`), which Hadron lacks:
+# usr/lib/hadron/cloud-init-stage instead (sysroot/cloud-init/). Each of
+# the four must change, and no other nc be left.
+units=/out/usr/lib/systemd/system
+sed -i -E "s#^ExecStart=sh -c 'echo \"start\" [|] nc -U /run/cloud-init/share/([a-z]+)[.]sock [|] sh'\$#ExecStart=/usr/lib/hadron/cloud-init-stage \1#" "${units}"/*.service
+[[ $(grep -l '^ExecStart=/usr/lib/hadron/cloud-init-stage ' "${units}"/*.service | wc -l) == 4 ]]
+# `!` alone escapes set -e.
+! grep -rnw nc "${units}" || exit 1
+
+# Bytecode for the read-only /usr, by hash, not by date: reproducible.
+python3 -m compileall -q -j 0 --invalidation-mode unchecked-hash "/out${site}"
+EORUN
+
+FROM system AS cloud-init
+COPY --link --from=python /out/ /
+COPY --link --from=cloud-init-build /out/ /
+COPY --link ./sysroot/cloud-init/ /
+
+# cloud-init's unit tests' dependencies, in /deps: the image has no pip.
+FROM toolchain AS cloud-init-test-deps
+
+SHELL ["/bin/bash", "-xeuo", "pipefail", "-c"]
+
+RUN --mount=type=bind,source=cloud-init,target=/run/cloud-init <<EORUN
+python3 -m pip install --disable-pip-version-check --root-user-action=ignore --no-cache-dir --require-hashes --no-deps --only-binary :all: \
+    --target /deps -r /run/cloud-init/test-requirements.txt
+EORUN
+
+# cloud-init's unit tests, from its source, on the image's Python and
+# dependencies: upstream tests on glibc and older Pythons, not on musl and
+# this Python. Tests that can't pass here are deselected, each with its
+# reason (test/cloud-init/deselect.txt). Exit 1: tests failed, the report
+# is written; the check stage judges.
+FROM cloud-init AS cloud-init-test
+
+SHELL ["/bin/bash", "-xeuo", "pipefail", "-c"]
+
+# The source's root, where pytest finds its config and the tests package.
+WORKDIR /src
+
+# rw: pytest writes its bytecode in the tree, discarded after the step.
+RUN --network=none \
+    --mount=type=bind,from=cloud-init-build,source=/src,target=/src,rw \
+    --mount=type=bind,from=cloud-init-test-deps,source=/deps,target=/run/deps \
+    --mount=type=bind,source=test/cloud-init/deselect.txt,target=/run/deselect.txt \
+    <<EORUN
+mkdir -p /reports/cloud-init
+mapfile -t deselect < <(sed -E 's/[[:space:]]*#.*//; /^$/d; s/^/--deselect=/' /run/deselect.txt)
+PYTHONPATH=/run/deps python3 -m pytest -n auto -p no:cacheprovider -q -rfE \
+    "${deselect[@]}" tests/unittests \
+    > /reports/cloud-init/pytest.txt || [[ $? == 1 ]]
+EORUN
+
+FROM cloud-init AS image
 
 # Files of one platform: their units carry a condition on it
 # (ConditionVirtualization=, or Virtualization= for networkd).
@@ -97,29 +213,44 @@ mkdir -p /reports/goss
     > /reports/goss/build.tap || [[ $? == 1 ]]
 EORUN
 
-# The verdict on the reports: a failed goss check. It never fails the
-# build, so that the reports are exported either way: it writes summary.txt,
-# and failed, only when something failed, for the caller to stop on
-# (kairos/hadron/AGENTS.md's build check prints it).
+# The verdict on the reports: a failed goss check or unit test. It never
+# fails the build, so that the reports are exported either way: it writes
+# summary.txt, and failed, only when something failed, for the caller to
+# stop on (kairos/hadron/AGENTS.md's build check prints it).
 FROM system AS check
 
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 
 RUN --network=none \
     --mount=type=bind,from=goss,source=/reports,target=/goss \
+    --mount=type=bind,from=cloud-init-test,source=/reports,target=/cloud-init-test \
     <<EORUN
 mkdir -p /reports
 tap=/goss/goss/build.tap
+pytest=/cloud-init-test/cloud-init/pytest.txt
 # TAP: a plan line `1..<count>`, then `ok` or `not ok` per check. goss
 # writes no plan when it can't read the suite.
 {
     awk '/^ok / { ok++ } /^not ok / { nok++ } END { printf "goss: %d ok, %d not ok\n", ok, nok }' "${tap}"
     grep '^not ok ' "${tap}" || true
+    # pytest -q: one FAILED or ERROR line per test (-rfE), then the
+    # counts, last.
+    echo "cloud-init unit tests: $(tail -n 1 "${pytest}")"
+    grep -E '^(FAILED|ERROR) ' "${pytest}" || true
 } > /reports/summary.txt
+failed=()
 if ! grep -qE '^1\.\.[1-9]' "${tap}"; then
-    echo "goss ran no check: goss/build.tap." > /reports/failed
+    failed+=("goss ran no check: goss/build.tap.")
 elif grep -q '^not ok ' "${tap}"; then
-    echo "goss checks failed: goss/build.tap." > /reports/failed
+    failed+=("goss checks failed: goss/build.tap.")
+fi
+# Exit 1 alone reaches here (the cloud-init-test stage): this line says
+# whether any test ran, and none failed.
+if ! tail -n 1 "${pytest}" | grep -qE '^[0-9]+ passed'; then
+    failed+=("cloud-init unit tests failed: cloud-init/pytest.txt.")
+fi
+if (( ${#failed[@]} )); then
+    printf '%s\n' "${failed[@]}" > /reports/failed
 fi
 EORUN
 
@@ -127,6 +258,7 @@ EORUN
 # `--target reports --output type=local,dest=<dir>`.
 FROM scratch AS reports
 COPY --from=goss /reports/ /
+COPY --from=cloud-init-test /reports/ /
 COPY --from=check /reports/ /
 
 # The image, last: the default target.

@@ -5,4 +5,5 @@
 # are added with the layer.
 gossfile:
   system/build.yaml: {}
+  cloud-init/build.yaml: {}
   vm/build.yaml: {}
