@@ -1,0 +1,54 @@
+# W^X (usr/libexec/wx-remount): every writable mount is noexec, and a binary
+# copied to a writable place can't run. test.sh runs goss from a tmpfs of
+# its own, /run/goss, mounted later, which none of these checks reads.
+
+mount:
+  /: {exists: true, opts: [ro]}
+  /var: {exists: true, opts: [nosuid, nodev, noexec]}
+  /etc: {exists: true, opts: [nosuid, nodev, noexec]}
+  /srv: {exists: true, opts: [nosuid, nodev, noexec]}
+  /usr/local: {exists: true, opts: [nosuid, nodev, noexec]}
+  /oem: {exists: true, opts: [nosuid, nodev, noexec]}
+  /home: {exists: true, opts: [nosuid, nodev, noexec]}
+  /opt: {exists: true, opts: [nosuid, nodev, noexec]}
+  /root: {exists: true, opts: [nosuid, nodev, noexec]}
+  /etc/kubernetes: {exists: true, opts: [nosuid, nodev, noexec]}
+  /tmp: {exists: true, opts: [nosuid, nodev, noexec]}
+  /dev/shm: {exists: true, opts: [nosuid, nodev, noexec]}
+  /run: {exists: true, opts: [nosuid, nodev, noexec]}
+
+command:
+  # Every writable mount there is, as wx-remount lists them, but those made
+  # after it: logind's /run/user/<uid> (a session's), test.sh's /run/goss,
+  # and the exceptions, each checked by its layer's wx.yaml.
+  every writable mount is nosuid,nodev,noexec:
+    exec: |
+      findmnt --noheadings --raw --options rw \
+          --types ext2,ext3,ext4,xfs,btrfs,vfat,overlay,tmpfs --output TARGET,OPTIONS |
+          while read -r target opts; do
+              case "${target}" in /run/user/* | /run/goss | /var/lib/cloud) continue ;; esac
+              for f in nosuid nodev noexec; do
+                  case ",${opts}," in *,${f},*) ;; *) echo "${target}: ${opts}"; exit 1 ;; esac
+              done
+          done
+    exit-status: 0
+    stdout: {have-len: 0}
+  # A copy of /usr/bin/true can't run from the writable places. bash exits
+  # 126 when exec is refused.
+  a binary can't run from a writable place:
+    exec: |
+      for d in /var/tmp /etc /srv /usr/local /oem /home /opt /root /etc/kubernetes /tmp /dev/shm /run; do
+          cp /usr/bin/true "${d}/wx-test" || exit 1
+          bash -c "${d}/wx-test" 2>/dev/null; rc=$?
+          rm -f "${d}/wx-test"
+          [ "${rc}" = 126 ] || { echo "${d}: exit ${rc}, not 126"; exit 1; }
+      done
+    exit-status: 0
+  binaries in /usr run:
+    exec: /usr/bin/true
+    exit-status: 0
+
+service:
+  # Enabled by a link in /usr/lib: `systemctl is-enabled` calls it
+  # static.
+  wx-remount: {running: true}

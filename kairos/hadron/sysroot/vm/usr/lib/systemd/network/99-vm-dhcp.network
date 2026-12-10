@@ -1,0 +1,24 @@
+# VMs: DHCP on every physical NIC, the last match (99-), so a .network in
+# /etc/systemd/network wins. A copy of fedora-coreos' (REFERENCES.md,
+# "Copies"). Bare metal has none: a server's ports aren't all plugged, and
+# DHCP on the wrong one gives a wrong default route.
+[Match]
+Virtualization=vm
+Type=ether
+# Physical (virtio) NICs only: no veth, netkit, vxlan or bond.
+Kind=!*
+
+[Link]
+RequiredForOnline=routable
+
+[Network]
+DHCP=ipv4
+# No IPv6: the clusters are IPv4 only.
+LinkLocalAddressing=no
+IPv6AcceptRA=no
+
+[DHCPv4]
+# Neutron's DHCP server knows the port by its MAC.
+ClientIdentifier=mac
+# OpenStack's overlay networks announce a smaller MTU (1450 on VXLAN).
+UseMTU=yes

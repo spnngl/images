@@ -21,6 +21,9 @@
 *.vhdx
 *.ova
 
+# kairos/hadron's disk builds and test VMs (disk-image.sh, vm.sh)
+/kairos/hadron/.work/
+
 # Container image archives (podman save, skopeo copy oci-archive:)
 *.tar
 *.ociarchive

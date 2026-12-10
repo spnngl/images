@@ -14,7 +14,15 @@
     // dockerfile: the application images' FROM lines.
     // custom.regex: every other version, written once each in a docker-bake.hcl
     // (containers/AGENTS.md, bootc/AGENTS.md).
-    "enabledManagers": ["dockerfile", "github-actions", "custom.regex"],
+    // pip-compile: Python packages, locked with hashes (kairos/hadron/cloud-init).
+    "enabledManagers": ["dockerfile", "github-actions", "custom.regex", "pip-compile"],
+    // The locks, which Renovate regenerates with the command of their header;
+    // their sources are the .in files that command names. Lock maintenance:
+    // the transitive dependencies, which no .in pins, move too.
+    "pip-compile": {
+        "managerFilePatterns": ["/^kairos/hadron/cloud-init/[^/]+\\.txt$/"],
+        "lockFileMaintenance": {"enabled": true}
+    },
     // Debian's archive snapshots (snapshot.debian.org), newest 300: its JSON
     // is {"result": {"debian": [<timestamp>...]}}, all of them, oldest first.
     "customDatasources": {
@@ -92,6 +100,13 @@
         },
         {
             "customType": "regex",
+            "description": "CIS benchmark kairos/hadron/test.sh runs (cinc-auditor): dev-sec's InSpec profile, by tag.",
+            "managerFilePatterns": ["/^kairos/hadron/test\\.sh$/"],
+            "matchStrings": ["github\\.com/(?<depName>dev-sec/cis-dil-benchmark)/archive/refs/tags/(?<currentValue>[^/]+)\\.tar\\.gz"],
+            "datasourceTemplate": "github-tags"
+        },
+        {
+            "customType": "regex",
             "description": "Go of the Dalec specs: their golang-<major.minor>-go build dependency, from trixie-backports, whose golang-go (version 2:<major.minor>~...) depends on the newest one. Through Repology, by source package (golang-defaults builds golang-go): the deb datasource only reads Packages.gz, and backports only publishes Packages.xz.",
             "managerFilePatterns": ["/^containers/[^/]+/spec\\.yml$/"],
             "matchStrings": ["\\bgolang-(?<currentValue>\\d+\\.\\d+)-go: "],
@@ -125,6 +140,7 @@
             "managerFilePatterns": [
                 "/^containers/[^/]+/[^/]+\\.sh$/",
                 "/^bootc/[^/]+\\.sh$/",
+                "/^kairos/[^/]+/[^/]+\\.sh$/",
                 "/^policy/[^/]+\\.sh$/",
                 "/^\\.github/actions/bake-[^/]+/[^/]+\\.sh$/",
                 "/\\.md$/"

@@ -1,0 +1,127 @@
+# The system layer's files (sysroot/system/, the Containerfile's system
+# stage).
+
+file:
+  # kairos-init ran, with --fips.
+  /etc/kairos-release:
+    exists: true
+    contents: ['/^KAIROS_FIPS="true"$/', '/^KAIROS_FAMILY="hadron"$/']
+  # Kairos' bundled configs the Containerfile removes, and kairos-init's log.
+  /system/oem/00_datasource.yaml: {exists: false}
+  /system/oem/05_network.yaml: {exists: false}
+  /system/oem/10_accounting.yaml: {exists: false}
+  /system/oem/26_vm.yaml: {exists: false}
+  /system/oem/31_hosts.yaml: {exists: false}
+  /var/log/kairos: {exists: false}
+  # The layout this one rewrites: its stage and condition are what
+  # 02_hadron_layout.yaml relies on.
+  /system/oem/00_rootfs.yaml:
+    exists: true
+    contents: ['/^ *environment_file: /run/cos/cos-layout.env$/', '/^ *RW_PATHS: "/var /etc /srv"$/']
+  /system/oem/02_hadron_layout.yaml: {exists: true}
+  # kargs.sh: the image's arguments on every boot entry's command line.
+  /etc/cos/bootargs.cfg:
+    exists: true
+    contents:
+      - '/^    set hadronKargs=".*\bfips=1\b.*"$/'
+      - '/^    set hadronKargs=".*\blockdown=integrity\b.*"$/'
+      - '/^    set hadronKargs=".*\baudit=1 audit_backlog_limit=8192\b.*"$/'
+      - '/^    set hadronKargs=".* console=[^ ]+"$/'
+      - '/^    set baseCmd="\$baseCmd \$hadronKargs"$/'
+  /etc/sudoers.d/00-defaults: {exists: true, filetype: file, mode: "0440"}
+  /etc/sudoers.d/99-rootless: {exists: true, filetype: file, mode: "0440"}
+  /etc/ssh/sshd_config: {exists: true, filetype: file, mode: "0600"}
+  /etc/ssh/sshd_config.d: {exists: true, filetype: directory, mode: "0700"}
+  /etc/ssh/sshd_config.d/00-hardening.conf:
+    exists: true
+    mode: "0600"
+    contents: ["/^AuthorizedKeysFile /usr/lib/ssh/authorized_keys/%u$/", "/^PermitRootLogin no$/"]
+  /usr/lib/ssh/authorized_keys/rootless: {exists: true, filetype: file}
+  # The default hostname, wildcards systemd fills from the machine ID.
+  /etc/hostname:
+    exists: true
+    contents: ["/^node-[?]{4}-[?]{4}$/"]
+  # root has no usable password: Hadron ships it locked.
+  /etc/shadow:
+    exists: true
+    contents: ["/^root:!/"]
+  # Hadron's, which kairos-init keeps: stricter than fedora-coreos' 027.
+  /etc/login.defs:
+    exists: true
+    contents: ["/^UMASK\\s+077$/"]
+  # The Containerfile's PAM edits.
+  /etc/pam.d/system-login:
+    exists: true
+    contents: ["/^session\\s+required\\s+pam_loginuid\\.so/", "!/pam_loginuid\\.so.*optional|optional.*pam_loginuid/"]
+  # auditd: its records to the journal, through syslog (audisp-syslog).
+  /etc/audit/plugins.d/syslog.conf:
+    exists: true
+    contents: ["/^active = yes$/"]
+  /etc/audit/rules.d: {exists: true, filetype: directory, mode: "0750"}
+  /etc/audit/rules.d/10-base.rules: {exists: true, mode: "0640"}
+  /etc/audit/rules.d/50-cis.rules: {exists: true, mode: "0640"}
+  # kairos-init's, which ours cover: each rule both hold would fail
+  # audit-rules.service.
+  /etc/audit/rules.d/50-kairos.rules: {exists: false}
+  /etc/audit/rules.d/52-privileged.rules:
+    exists: true
+    mode: "0640"
+    contents: ["/ -F path=/usr/bin/sudo -F perm=x .* -k privileged$/"]
+  /etc/audit/rules.d/99-finalize.rules: {exists: true, mode: "0640"}
+  # Hadron's has a group no one has (Containerfile).
+  /var/log/lastlog: {exists: true, group: utmp}
+  /etc/issue.net:
+    exists: true
+    contents: ["/^Authorized users only\\./"]
+  /usr/lib/systemd/system/sysinit.target.wants/wx-remount.service: {exists: true, filetype: symlink, linked-to: ../wx-remount.service}
+  /usr/lib/systemd/system/swap.target.wants/zram-swap.service: {exists: true, filetype: symlink, linked-to: ../zram-swap.service}
+  /usr/lib/systemd/system/timers.target.wants/grype.timer: {exists: true, filetype: symlink, linked-to: ../grype.timer}
+  /usr/lib/systemd/system/timers.target.wants/audit-metrics.timer: {exists: true, filetype: symlink, linked-to: ../audit-metrics.timer}
+  /usr/lib/systemd/system/timers.target.wants/zram-metrics.timer: {exists: true, filetype: symlink, linked-to: ../zram-metrics.timer}
+  /usr/libexec/wx-remount: {exists: true, mode: "0755"}
+  /usr/libexec/zram-swap: {exists: true, mode: "0755"}
+  /usr/libexec/grype-scan: {exists: true, mode: "0755"}
+  /usr/libexec/audit-metrics: {exists: true, mode: "0755"}
+  /usr/libexec/zram-metrics: {exists: true, mode: "0755"}
+
+command:
+  # kargs.sh: our lines once each, after Kairos' baseCmd line, no argument
+  # twice.
+  kernel arguments are on the command line once:
+    exec: |
+      grep -cE '^    set (hadronKargs=|baseCmd="\$baseCmd \$hadronKargs"$)' /etc/cos/bootargs.cfg
+      sed -n 's/^    set hadronKargs="\(.*\)"$/\1/p' /etc/cos/bootargs.cfg | tr ' ' '\n' | sort | uniq -d
+    exit-status: 0
+    stdout: ["/^2$/"]
+  # kairos-init's dracut put musl's loader, which every binary of the
+  # initrd needs, beside libc. Built under Rosetta, it doesn't, and the
+  # kernel finds no init (REFERENCES.md, "Building amd64 on Apple
+  # Silicon").
+  # The Containerfile removed nullok from pam_unix: no login with an
+  # empty password.
+  no PAM module allows an empty password:
+    exec: grep -rlw nullok /etc/pam.d
+    exit-status: 1
+  # 51-cis-x86_64.rules: syscalls only x86_64 has.
+  x86_64's audit rules are on x86_64 only:
+    exec: |
+      [ -e /etc/audit/rules.d/51-cis-x86_64.rules ] && f=yes || f=no
+      [ "$(uname -m)" = x86_64 ] && want=yes || want=no
+      [ "${f}" = "${want}" ]
+    exit-status: 0
+  the static tools run:
+    exec: |
+      jq --version
+      nu --version
+      grype version | grep '^Version:'
+    exit-status: 0
+    stdout: ["/^jq-/", "/^[0-9]+\\.[0-9]+\\.[0-9]+$/", "/^Version:/"]
+  the initrd has musl's loader:
+    exec: lsinitrd /boot/initrd | grep -E ' usr/lib/ld-musl-[^ ]+\.so\.1 -> libc\.so$'
+    exit-status: 0
+    # goss' 10 s default isn't enough to unpack the initrd under emulation.
+    timeout: 120000
+
+group:
+  # rootless's sudo group (usr/lib/sysusers.d/rootless.conf): Hadron's.
+  wheel: {exists: true}

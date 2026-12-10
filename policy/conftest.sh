@@ -4,7 +4,7 @@
 # namespace, every file of that namespace's input at once. A namespace's
 # failures don't stop the next; the script exits 1 if any failed.
 #
-# Usage: policy/conftest.sh [--sarif <dir>] containers|bootc
+# Usage: policy/conftest.sh [--sarif <dir>] containers|bootc|kairos
 #   --sarif <dir>: also write <dir>/<namespace>.sarif, for code scanning.
 set -euo pipefail
 shopt -s failglob
@@ -13,7 +13,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 conftest_image=docker.io/openpolicyagent/conftest:v0.71.1
 
 usage() {
-  echo "usage: policy/conftest.sh [--sarif <dir>] containers|bootc" >&2
+  echo "usage: policy/conftest.sh [--sarif <dir>] containers|bootc|kairos" >&2
   exit 2
 }
 
@@ -25,7 +25,7 @@ if [[ "${1:-}" == --sarif ]]; then
 fi
 [[ $# -eq 1 ]] || usage
 kind="$1"
-[[ "${kind}" == containers || "${kind}" == bootc ]] || usage
+[[ "${kind}" =~ ^(containers|bootc|kairos)$ ]] || usage
 
 if ! command -v docker > /dev/null; then
   echo "docker is missing: https://docs.docker.com/engine/install/" >&2
@@ -35,7 +35,7 @@ if ! docker buildx version > /dev/null 2>&1; then
   echo "docker buildx is missing: https://docs.docker.com/build/concepts/overview/#install-buildx" >&2
   exit 1
 fi
-if [[ "${kind}" == bootc ]] && ! command -v git > /dev/null; then
+if [[ "${kind}" != containers ]] && ! command -v git > /dev/null; then
   echo "git is missing: brew install git (macOS), or sudo apt-get install git" >&2
   exit 1
 fi
@@ -107,6 +107,17 @@ case "${kind}" in
       'bootc/fedora-coreos/sysroot/vm/usr/lib/systemd/*' \
       'bootc/fedora-coreos/sysroot/metal/usr/lib/systemd/*')
     check bootc.units --parser ini "${units[@]}"
+    ;;
+  kairos)
+    check kairos.containerfile --parser dockerfile kairos/*/Containerfile
+    check kairos.bake /bake/bake.json
+    # The units, drop-ins and .network files of the vm layers; the
+    # *.wants/ links only enable them.
+    units=()
+    while IFS= read -r u; do
+      [[ "${u}" == */*.wants/* ]] || units+=("${u}")
+    done < <(git ls-files 'kairos/*/sysroot/vm/usr/lib/systemd/*')
+    check kairos.units --parser ini "${units[@]}"
     ;;
 esac
 
