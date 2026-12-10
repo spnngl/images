@@ -1,0 +1,4 @@
+# Until cloud-init or hostnamectl sets one: systemd replaces each ? with a
+# hex digit hashed from /etc/machine-id, stable per node (hostname(5)).
+# A copy of fedora-coreos' (REFERENCES.md, "Copies").
+node-????-????

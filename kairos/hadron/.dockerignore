@@ -1,0 +1,6 @@
+# What the Containerfile reads, nothing else: a change to the scripts or the
+# docs doesn't rebuild the image.
+*
+!kargs.sh
+!sysroot/
+!test/

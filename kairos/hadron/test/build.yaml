@@ -1,0 +1,8 @@
+# Checks of the image's files, run at build time by the Containerfile's
+# `goss` stage: what holds without booting. test.sh checks the booted node.
+# Patterns: a plain string is a substring of a line, /.../ a regular
+# expression, a leading ! negates. Listed, not globbed: a layer's checks
+# are added with the layer.
+gossfile:
+  system/build.yaml: {}
+  vm/build.yaml: {}

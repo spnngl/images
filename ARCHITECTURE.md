@@ -1,8 +1,9 @@
 # Architecture
 
-Two kinds of OCI image, built by CI and pushed, signed, to
-`ghcr.io/spnngl/images/<name>:<BASE_VERSION>`, application images also,
-unsigned, to Docker Hub, `docker.io/loladelannoy/<name>:<BASE_VERSION>`:
+Three kinds of OCI image. The first two are built by CI and pushed,
+signed, to `ghcr.io/spnngl/images/<name>:<BASE_VERSION>`, application
+images also, unsigned, to Docker Hub,
+`docker.io/loladelannoy/<name>:<BASE_VERSION>`:
 
 - **bootc images** (`bootc/`): bootable operating systems. A host boots
   from one and updates by pulling a newer one (`bootc upgrade`). Built
@@ -17,9 +18,15 @@ unsigned, to Docker Hub, `docker.io/loladelannoy/<name>:<BASE_VERSION>`:
   it: its hooks and aliases need one; buildkit, built on git: it runs
   `git submodule`; and gentoo, a build environment for CI jobs), from a
   Containerfile on `scratch`, a Dalec spec, or a DHI definition. Built with `docker buildx bake`.
+- **Kairos images** (`kairos/`): Kubernetes node OS images for Cluster
+  API's kubeadm, on Kairos' Hadron, amd64 and arm64. A node boots a disk
+  image made from one and is replaced, never upgraded. Built with
+  `docker buildx bake` and tested in VMs on the developer's host; not
+  yet built by CI (`kairos/AGENTS.md`).
 
-The two share no build input: different Bake files, workflows and rules;
-they share the actions `.github/actions/bake-*`.
+The kinds share no build input: different Bake files, workflows and
+rules; bootc and application images share the actions
+`.github/actions/bake-*`.
 
 ## Lifecycle
 
@@ -55,6 +62,7 @@ Each folder's `AGENTS.md` describes what is inside it.
 ├── renovate.json5              # what Renovate tracks, and how
 ├── bootc/                      # bootc images, and the build context they share
 ├── containers/                 # application images, each with its build context
-├── policy/                     # conftest policies on both kinds' sources
+├── kairos/                     # Kairos images, each with its build context
+├── policy/                     # conftest policies on every kind's sources
 └── output/                     # build results (git-ignored)
 ```

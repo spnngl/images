@@ -1,0 +1,133 @@
+# syntax=docker.io/docker/dockerfile:1
+
+# Hadron release and Kairos release, set by kairos/hadron/docker-bake.hcl,
+# which has no default to keep in sync.
+#
+# Available tags: https://github.com/kairos-io/hadron/pkgs/container/hadron-fips
+# and https://quay.io/repository/kairos/kairos-init?tab=tags
+ARG HADRON_VERSION
+ARG KAIROS_VERSION
+
+# Mounted by the system stage alone: kairos-init doesn't stay in the image.
+FROM quay.io/kairos/kairos-init:${KAIROS_VERSION} AS kairos-init
+
+# Layers, each stage FROM the one before (REFERENCES.md, "Layers"):
+# - system: Hadron made a Kairos image, and sysroot/system/;
+# - image: the platforms' files (sysroot/vm/).
+FROM ghcr.io/kairos-io/hadron-fips:${HADRON_VERSION} AS system
+ARG HADRON_VERSION
+
+ARG SOURCE_DATE_EPOCH=0
+ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH}
+
+SHELL ["/bin/bash", "-xeuo", "pipefail", "-c"]
+
+# kairos-init checks first that the base can become a Kairos image, then
+# installs Kairos' binaries, initramfs and GRUB config (install), and its
+# services, bundled configs and CIS hardening (init). --fips: FIPS builds
+# of Kairos' binaries. --version: the image's own version, in
+# /etc/kairos-release (KAIROS_VERSION); a semver, Hadron's for now.
+# No provider (-p): kubeadm comes from Kubernetes (REFERENCES.md, "Kairos").
+RUN --mount=type=bind,from=kairos-init,source=/kairos-init,target=/run/kairos-init <<EORUN
+for stage in install init; do
+    /run/kairos-init -l warn -s "${stage}" -m generic -t false --fips --version "${HADRON_VERSION}"
+done
+
+# Kairos' bundled configs (yip, run by kairos-agent) that this image does
+# otherwise. rm fails on a missing file: a file upstream renamed must not
+# come back unnoticed.
+# - 00_datasource: reads user data from the cloud's datasource. cloud-init
+#   does, one program owns it (REFERENCES.md, "cloud-init").
+# - 05_network: DHCP on every NIC, written to /etc/systemd/network. The
+#   image's .network files do (sysroot/vm/).
+# - 10_accounting: the `kairos` user, sudo for group `admin`. rootless is
+#   the only login (sysroot/system/usr/lib/sysusers.d/rootless.conf).
+# - 26_vm: starts qemu-guest-agent, which Hadron doesn't ship.
+# - 31_hosts: a random hostname, kairos-<random>, kept in /usr/local. The
+#   machine ID's (etc/hostname), until cloud-init sets the node's.
+for f in 00_datasource 05_network 10_accounting 26_vm 31_hosts; do
+    rm "/system/oem/${f}.yaml"
+done
+
+# /var ships as Hadron's: kairos-init's log goes.
+rm -rf /var/log/kairos
+EORUN
+
+# After kairos-init, so that editing sysroot/ keeps its layer cached.
+COPY --link ./sysroot/system/ /
+
+RUN --mount=type=bind,source=kargs.sh,target=/run/kargs.sh <<EORUN
+# COPY keeps a file's mode, and git only stores the executable bit. It also
+# gives its folders 0755: the base's modes come back.
+chmod 0750 /etc/sudoers.d
+chmod 0440 /etc/sudoers.d/{00-defaults,99-rootless}
+visudo -c
+chmod 0700 /etc/ssh/sshd_config.d
+chmod 0600 /etc/ssh/sshd_config.d/*.conf
+
+# The image's kernel arguments (usr/lib/hadron/kargs.d) into Kairos' GRUB
+# config.
+bash /run/kargs.sh
+EORUN
+
+FROM system AS image
+
+# Files of one platform: their units carry a condition on it
+# (ConditionVirtualization=, or Virtualization= for networkd).
+COPY --link ./sysroot/vm/ /
+
+# goss, upstream's static build, as fedora-coreos': the goss stage mounts
+# its binary alone, so that the image doesn't see it. test.sh takes the
+# same binary to the test VM.
+FROM ghcr.io/goss-org/goss:v0.4.10 AS goss-bin
+
+# Checks of the image's files (test/build.yaml). Exit 1: checks failed, the
+# report is written; the check stage judges.
+FROM image AS goss
+
+# Inherited; repeated for hadolint, which loses it at a FROM.
+SHELL ["/bin/bash", "-xeuo", "pipefail", "-c"]
+
+RUN --network=none \
+    --mount=type=bind,from=goss-bin,source=/usr/bin/goss,target=/run/goss/goss \
+    --mount=type=bind,source=test,target=/run/goss/test \
+    <<EORUN
+mkdir -p /reports/goss
+/run/goss/goss --gossfile /run/goss/test/build.yaml validate --format tap \
+    > /reports/goss/build.tap || [[ $? == 1 ]]
+EORUN
+
+# The verdict on the reports: a failed goss check. It never fails the
+# build, so that the reports are exported either way: it writes summary.txt,
+# and failed, only when something failed, for the caller to stop on
+# (kairos/hadron/AGENTS.md's build check prints it).
+FROM system AS check
+
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+
+RUN --network=none \
+    --mount=type=bind,from=goss,source=/reports,target=/goss \
+    <<EORUN
+mkdir -p /reports
+tap=/goss/goss/build.tap
+# TAP: a plan line `1..<count>`, then `ok` or `not ok` per check. goss
+# writes no plan when it can't read the suite.
+{
+    awk '/^ok / { ok++ } /^not ok / { nok++ } END { printf "goss: %d ok, %d not ok\n", ok, nok }' "${tap}"
+    grep '^not ok ' "${tap}" || true
+} > /reports/summary.txt
+if ! grep -qE '^1\.\.[1-9]' "${tap}"; then
+    echo "goss ran no check: goss/build.tap." > /reports/failed
+elif grep -q '^not ok ' "${tap}"; then
+    echo "goss checks failed: goss/build.tap." > /reports/failed
+fi
+EORUN
+
+# The reports alone, and the verdict:
+# `--target reports --output type=local,dest=<dir>`.
+FROM scratch AS reports
+COPY --from=goss /reports/ /
+COPY --from=check /reports/ /
+
+# The image, last: the default target.
+FROM image

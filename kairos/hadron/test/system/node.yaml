@@ -1,0 +1,120 @@
+# The booted node, system layer: kernel, layout, users, sshd. test.sh runs
+# it as root, one check at a time: some commands change state, then
+# restore it.
+
+command:
+  # usr/lib/hadron/kargs.d reached the boot entry (kargs.sh), once each.
+  kernel arguments of kargs.d, once each:
+    exec: |
+      args=$(sed -n 's/^    set hadronKargs="\(.*\)"$/\1/p' /etc/cos/bootargs.cfg)
+      [ -n "${args}" ] || exit 1
+      for a in ${args}; do
+          [ "$(tr ' ' '\n' </proc/cmdline | grep -cxF -- "${a}")" = 1 ] || { echo "${a}"; exit 1; }
+      done
+    exit-status: 0
+  # kargs.d/20-fips.conf, and the initramfs' self-tests passed.
+  the kernel is in FIPS mode:
+    exec: cat /proc/sys/crypto/fips_enabled
+    exit-status: 0
+    stdout: [/^1$/]
+  the kernel is locked down:
+    exec: cat /sys/kernel/security/lockdown
+    exit-status: 0
+    stdout: ["[integrity]"]
+  # system/oem/02_hadron_layout.yaml: /var on COS_PERSISTENT, whole; /etc
+  # and /srv the only overlays, in RAM.
+  /var is persistent, whole:
+    exec: findmnt -n -o SOURCE /var
+    exit-status: 0
+    stdout: ["/\\[/\\.state/var\\.bind\\]$/"]
+  only /etc and /srv are overlays:
+    exec: findmnt -n -r -t overlay -o TARGET | sort
+    exit-status: 0
+    stdout: ["/^/etc$/", "/^/srv$/", "!/^/var/"]
+  # disk-image.sh's disk: one active slot, no passive, no recovery.
+  one active slot, no passive, no recovery:
+    exec: |
+      for l in COS_ACTIVE COS_PERSISTENT COS_OEM COS_STATE; do
+          blkid -L "${l}" >/dev/null || { echo "no ${l}"; exit 1; }
+      done
+      for l in COS_PASSIVE COS_RECOVERY; do
+          ! blkid -L "${l}" >/dev/null || { echo "${l}"; exit 1; }
+      done
+      kairos-agent state get boot
+    exit-status: 0
+    stdout: [/^active_boot$/]
+  rootless password is locked:
+    exec: passwd -S rootless
+    exit-status: 0
+    stdout: [/^rootless L /]
+  root password is locked:
+    exec: passwd -S root
+    exit-status: 0
+    stdout: [/^root L /]
+  # etc/hostname, while nothing replaced it (the test VM): its wildcards
+  # filled from the machine ID.
+  the default hostname is the machine's:
+    exec: "! grep -qxF 'node-????-????' /etc/hostname || hostname | grep -xE 'node-[0-9a-f]{4}-[0-9a-f]{4}'"
+    exit-status: 0
+  SSH host keys are root:root 0600:
+    exec: |
+      for k in /etc/ssh/ssh_host_*_key; do
+          [ "$(stat -c %U:%G:%a "${k}")" = root:root:600 ] || { echo "${k}"; exit 1; }
+      done
+    exit-status: 0
+  # What the running sshd resolved, from every drop-in: ours come first.
+  # OpenSSH 10 prints keywords capitalised. No warning: sshd knows every
+  # keyword of every drop-in.
+  sshd's effective settings are ours:
+    exec: sshd -T
+    exit-status: 0
+    stdout:
+      - /^(?i)permitrootlogin no$/
+      - /^(?i)passwordauthentication no$/
+      - /^(?i)kbdinteractiveauthentication no$/
+      - "/^(?i)authorizedkeysfile /usr/lib/ssh/authorized_keys/%u( |$)/"
+    stderr: {have-len: 0}
+  # As rootless, as a user would: sshd also refuses keys in a home it
+  # doesn't own (StrictModes), which would hide a config change. sudo, not
+  # runuser: Hadron has none.
+  sshd ignores keys in /etc and ~/.ssh:
+    exec: |
+      sudo -u rootless -H -- bash -c 'cd ~ || exit 1
+          t=$(mktemp -d) && ssh-keygen -q -t ed25519 -N "" -f "${t}/key" || exit 1
+          sudo install -D -m 0644 "${t}/key.pub" /etc/ssh/authorized_keys/rootless
+          install -D -m 0600 "${t}/key.pub" ~/.ssh/authorized_keys
+          ssh -i "${t}/key" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+              -o LogLevel=ERROR rootless@127.0.0.1 true && rc=0 || rc=$?
+          sudo rm -rf /etc/ssh/authorized_keys
+          rm -rf ~/.ssh "${t}"
+          [ "${rc}" = 255 ]'
+    exit-status: 0
+    timeout: 30000
+  no failed unit:
+    exec: systemctl --failed --no-legend
+    exit-status: 0
+    stdout: {have-len: 0}
+
+file:
+  /home/rootless:
+    exists: true
+    filetype: directory
+    owner: rootless
+    mode: "0700"
+
+user:
+  # Made at boot by sysusers.d.
+  rootless:
+    exists: true
+    uid: 1500
+    gid: 1500
+    home: /home/rootless
+    shell: /bin/bash
+    groups: [wheel]
+  # 10_accounting.yaml, removed.
+  kairos: {exists: false}
+
+service:
+  sshd: {running: true}
+  systemd-networkd: {running: true}
+  systemd-resolved: {running: true}

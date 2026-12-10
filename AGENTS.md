@@ -6,6 +6,8 @@ the image's own:
 
 - `bootc/`: bootable OS images, built with podman:
   [bootc/AGENTS.md](bootc/AGENTS.md)
+- `kairos/`: Kubernetes node images on Kairos, built with `docker
+  buildx bake`: [kairos/AGENTS.md](kairos/AGENTS.md)
 - `containers/`: application images, built with `docker buildx`:
   [containers/AGENTS.md](containers/AGENTS.md)
 - `.github/`, `renovate.json5`, or a pinned version:
@@ -44,12 +46,13 @@ that fixes it.
 ```sh
 git ls-files -z '*.sh' | xargs -0 shellcheck
 .github/actions/bake-discover/test.sh
-docker run --rm -v "${PWD}:/w:ro" -w /w docker.io/hadolint/hadolint:v2.15.1 hadolint bootc/*/Containerfile containers/*/Containerfile
+docker run --rm -v "${PWD}:/w:ro" -w /w docker.io/hadolint/hadolint:v2.15.1 hadolint bootc/*/Containerfile containers/*/Containerfile kairos/*/Containerfile
 docker run --rm -v "${PWD}:/w:ro" -w /w ghcr.io/renovatebot/renovate:44.251.0 renovate-config-validator --strict
 docker run --rm -v "${PWD}:/w:ro" -w /w docker.io/rhysd/actionlint:1.7.12 -color
 docker run --rm -v "${PWD}:/w:ro" -w /w ghcr.io/zizmorcore/zizmor:1.33.1 --offline --min-severity medium .github
 policy/conftest.sh containers
 policy/conftest.sh bootc
+policy/conftest.sh kairos
 ```
 
 `policy/conftest.sh` also resolves the kind's Bake files (`bake
