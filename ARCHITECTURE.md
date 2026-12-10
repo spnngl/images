@@ -21,8 +21,9 @@ images also, unsigned, to Docker Hub,
 - **Kairos images** (`kairos/`): Kubernetes node OS images for Cluster
   API's kubeadm, on Kairos' Hadron, amd64 and arm64. A node boots a disk
   image made from one and is replaced, never upgraded. Built with
-  `docker buildx bake` and tested in VMs on the developer's host; not
-  yet built by CI (`kairos/AGENTS.md`).
+  `docker buildx bake`, built and tested by CI (`build-kairos.yml`), not
+  yet pushed, and tested in VMs on the developer's host
+  (`kairos/AGENTS.md`).
 
 The kinds share no build input: different Bake files, workflows and
 rules; bootc and application images share the actions

@@ -25,6 +25,9 @@ change, read the image's own `AGENTS.md`.
 - **A release disk is the image alone**: no user, key or config added at
   its build. A test disk gets its key from the test's own config.
 - **Bake**: `target "kairos"` (`kairos/docker-bake.hcl`) is every
-  target's parent, for its source label. `docker buildx bake -f
+  target's parent, for its source label. An image's target has
+  `tags()` (ghcr.io alone), which `build-kairos.yml` builds, and a
+  `<id>-reports` target, the reports it checks; `structure-test.yaml`
+  holds what every image's config has. `docker buildx bake -f
   docker-bake.hcl -f kairos/docker-bake.hcl -f kairos/<name>/docker-bake.hcl
   --print` lists an image's targets.

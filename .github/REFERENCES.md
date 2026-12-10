@@ -77,6 +77,25 @@ jobs `discover`, `hadolint`, `build` and `push` run `bake-discover`,
 - **Native builds, no QEMU:** arm64 as fast as amd64, in parallel. Each
   platform downloads geo-blocking data itself: it can differ slightly.
 
+## `build-kairos.yml`
+
+`build-bootc.yml`'s jobs `discover`, `hadolint`, `conftest`, `build`,
+`kind-test` and gate, on `kairos/`'s Bake files. What differs:
+
+- **Built and tested, not pushed:** a pull request's run as a push's.
+  Pushing, signing and the disk images' releases come with the nodes'
+  Kubernetes (`kairos/hadron`, `PLAN.hadron.md` step 6). The run on
+  `main` writes the build cache pull requests read.
+- **Reports on both platforms**, each built natively with its image
+  (`also`; the reports target names no platform: the builder's): the goss checks and cloud-init's
+  unit tests differ per architecture (`kairos/hadron/AGENTS.md`).
+- **No VM test** yet: `vm.sh disk` builds the image again, and GitHub's
+  arm64 runners have no KVM (an emulated boot takes minutes); run on
+  the developer's host (`kairos/hadron/AGENTS.md`, "Build check").
+- **No weekly rebuild:** nothing is pushed for it to refresh. The
+  build cache's clean-up is `build-bootc.yml`'s: main's kairos tags go
+  after 14 days without a merge, and are written again by the next.
+
 ## `build-apps.yml`
 
 Same triggers, runners and tags; Docker tooling only: podman can't run

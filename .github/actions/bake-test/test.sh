@@ -15,7 +15,7 @@
 #   --kind: the kind's file alone, the image's own left out: the
 #           workflows' kind-test job, one runner for every platform,
 #           reads each pushed image's config and never runs it.
-#   folder: the image's, containers/<name> or bootc/<name>
+#   folder: the image's, containers/<name>, bootc/<name> or kairos/<name>
 #   arch:   amd64 or arm64, the platform of an image list to test
 #   source: the image, as skopeo names it: oci:<dir> (an OCI layout,
 #           bake-build's), oci-archive:<file>, docker-archive:<file>
@@ -44,7 +44,7 @@ folder="${1%/}"
 arch="$2"
 source="$3"
 kind="${folder%%/*}"
-[[ "${kind}" == containers || "${kind}" == bootc ]] || usage
+[[ "${kind}" =~ ^(containers|bootc|kairos)$ ]] || usage
 [[ "${arch}" == amd64 || "${arch}" == arm64 ]] || usage
 [[ -d "${folder}" ]] || {
   echo "${folder}: no such folder" >&2

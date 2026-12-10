@@ -46,6 +46,7 @@ target "hadron" {
   context    = "kairos/hadron"
   dockerfile = "Containerfile"
   platforms  = ["linux/amd64", "linux/arm64"]
+  tags       = tags("hadron", [HADRON_VERSION])
   args = {
     HADRON_VERSION      = HADRON_VERSION
     KAIROS_VERSION      = KAIROS_VERSION
@@ -62,4 +63,18 @@ target "hadron" {
     "org.opencontainers.image.description" = "Hadron Linux (FIPS) booted as a Kairos ${KAIROS_VERSION} image, for Kubernetes nodes of Cluster API clusters."
     "org.opencontainers.image.url"         = "https://github.com/spnngl/images/tree/main/kairos/hadron"
   }
+}
+
+# The goss checks, cloud-init's unit tests and their verdict (the
+# Containerfile's reports stage), of the image above, exported to reports/:
+# summary.txt, and failed only when a check or a test failed.
+# build-kairos.yml builds it with the image, sharing its stages. No
+# platform: the builder's, as the image's on each native runner; both would
+# build the other emulated.
+target "hadron-reports" {
+  inherits  = ["hadron"]
+  target    = "reports"
+  platforms = []
+  tags      = []
+  output    = ["type=local,dest=reports"]
 }

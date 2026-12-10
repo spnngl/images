@@ -1,0 +1,222 @@
+# Build and test the kairos images (kairos/AGENTS.md) that changed since the
+# last build, both platforms, each on a runner of its own: the image, its
+# structure tests, and its reports stage (goss, cloud-init's unit tests),
+# whose failure fails the job. Nothing is pushed yet: pushing, signing and
+# the disk images' releases come with kairos/hadron's CI step
+# (PLAN.hadron.md, step 6).
+# bootc images: build-bootc.yml; application images: build-apps.yml.
+#
+# Bake describes what to build; the .github/actions/bake-* actions run it:
+# one job per target and platform.
+name: build-kairos
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+# One run per branch at a time; a pull request's older run is cancelled.
+# main's queue: each run writes the build cache pull requests read.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # The images to build, found not listed: the tagged targets of the Bake
+  # files, where versions are written once and Renovate updates them.
+  discover:
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      # gh run list, in bake-discover.
+      actions: read
+    outputs:
+      targets: ${{ steps.discover.outputs.targets }}
+      builds: ${{ steps.discover.outputs.builds }}
+      files: ${{ steps.discover.outputs.files }}
+      containerfiles: ${{ steps.discover.outputs.containerfiles }}
+      kindtest: ${{ steps.discover.outputs.kindtest }}
+    steps:
+      # The action's own files: a local action needs the checkout.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - id: discover
+        uses: ./.github/actions/bake-discover
+        with:
+          # The root file holds line(); the others, the targets.
+          files: |-
+            docker-bake.hcl
+            kairos/docker-bake.hcl
+            kairos/*/docker-bake.hcl
+          workflow: build-kairos.yml
+          # A pull request changing this workflow or a bake-* action builds
+          # these; the push that merges it builds every image.
+          sample: |-
+            hadron
+
+  # Same as build-bootc.yml's, for the Containerfiles to build only.
+  hadolint:
+    needs: discover
+    if: needs.discover.outputs.containerfiles != '[]'
+    runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        containerfile: ${{ fromJSON(needs.discover.outputs.containerfiles) }}
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Run Hadolint
+        uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
+        with:
+          dockerfile: ${{ matrix.containerfile }}
+          format: sarif
+          output-file: hadolint-results.sarif
+          failure-threshold: warning
+
+      - name: Upload Hadolint results
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          # Code scanning tracks alerts per category: keep it stable per
+          # file so fixed findings close.
+          sarif_file: hadolint-results.sarif
+          category: hadolint-${{ matrix.containerfile }}
+        if: always()
+
+  # The policies of policy/ on every kairos image's sources
+  # (policy/AGENTS.md), on every event, before any build: a broken rule
+  # builds nothing.
+  conftest:
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - run: policy/conftest.sh --sarif conftest-results kairos
+
+      - name: Upload conftest results
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          sarif_file: conftest-results
+        if: always()
+
+  # One job per target and platform, each on a runner of that platform:
+  # native builds and tests, no QEMU.
+  build:
+    name: build ${{ matrix.target.id }} ${{ matrix.platform.arch }}
+    needs:
+      - discover
+      - hadolint
+      - conftest
+    # Also when hadolint is skipped (no Containerfile to build), not when
+    # it or conftest failed.
+    if: >-
+      !cancelled() && !failure() && needs.discover.outputs.targets != '[]'
+    runs-on: ${{ matrix.platform.runner }}
+    permissions:
+      contents: read
+      # The build cache, in ghcr.io.
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.discover.outputs.builds) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # An OCI layout, scanned below, and the reports of the image's
+      # `-reports` target, sharing its stages. The build cache is in
+      # ghcr.io, as the bootc images': the Actions cache is too small
+      # (.github/REFERENCES.md).
+      - uses: ./.github/actions/bake-build
+        with:
+          item: ${{ toJSON(matrix.target) }}
+          arch: ${{ matrix.platform.arch }}
+          files: ${{ needs.discover.outputs.files }}
+          cache-repository: ghcr.io/spnngl/images/buildcache
+          also: ${{ format('{0}-reports', matrix.target.id) }}
+
+      # The reports (goss, cloud-init's unit tests): kept, and the job
+      # fails on a failed check or test: the `check` stage wrote
+      # reports/failed then.
+      - if: always() && hashFiles('reports/**') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: reports_${{ matrix.target.id }}_${{ matrix.platform.arch }}
+          path: reports
+          overwrite: true
+          retention-days: 14
+      - run: |-
+          cat reports/summary.txt
+          [[ ! -e reports/failed ]]
+
+      # Pull requests: findings are reported, against the target's first
+      # tag as baseline (.github/REFERENCES.md, "Vulnerability scanning").
+      - if: github.event_name == 'pull_request'
+        uses: spnngl/.github/.github/actions/scan-image@main
+        with:
+          oci-layout: ${{ runner.temp }}/oci
+          baseline: ${{ matrix.target.tags[0] }}
+          platform: linux/${{ matrix.platform.arch }}
+          fail: false
+
+  # kairos/structure-test.yaml, or bake-test, changed: the images not
+  # built above are tested as pushed (their config alone); none is pushed
+  # yet, bake-test skips them.
+  kind-test:
+    needs: discover
+    if: needs.discover.outputs.kindtest != '[]'
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    steps:
+      # The action's own files: a local action needs the checkout.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/bake-test
+        with:
+          targets: ${{ needs.discover.outputs.kindtest }}
+
+  # The pull request gate: the check of this workflow for the main ruleset
+  # to require, the others being named after the images that changed.
+  # Passes when every job above passed or was skipped. always(): GitHub
+  # counts a skipped required check as passed, so this one must run when a
+  # job above fails.
+  gate-kairos:
+    needs:
+      - discover
+      - hadolint
+      - conftest
+      - build
+      - kind-test
+    if: always()
+    runs-on: ubuntu-26.04
+    permissions: {}
+    steps:
+      - env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: |-
+          jq -e 'all(.[]; . == "success" or . == "skipped")' <<< "${RESULTS}"
