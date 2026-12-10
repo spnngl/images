@@ -38,6 +38,10 @@ Read each at the version `docker-bake.hcl` pins.
   `pkg/bundled/cloudconfigs/` (`34_cis_faillock_reset.yaml`,
   `35_cis_boot.yaml`); fedora-coreos' OpenSCAP tailoring
   (`bootc/fedora-coreos/sysroot/system/usr/share/xml/scap/fedora-coreos/tailoring.xml`).
+  The benchmark: `github.com/dev-sec/cis-dil-benchmark` at the tag
+  `test.sh` runs (`controls/`), as Kairos' `tests/cis_test.go` and
+  `tests/assets/cis-dil-waivers.yaml`; waivers:
+  <https://docs.chef.io/inspec/waivers/>.
 - auditd: `github.com/linux-audit/audit-userspace` at Hadron's release
   (`init.d/augenrules`, `audisp/plugins/syslog/`).
 - Static tools: `github.com/jqlang/jq` and `github.com/nushell/nushell`
@@ -209,6 +213,29 @@ both write a key, ours is what remains.
   `profile.d/umask.sh` (`/etc/profile` sets it), `journald.conf`
   (kairos-init's), chrony (systemd-timesyncd, `timesyncd.conf.d`, with
   fedora-coreos' servers).
+- **The benchmark: dev-sec's `cis-dil-benchmark`, as Kairos tests
+  Hadron, not OpenSCAP.** ComplianceAsCode has a profile per
+  distribution, none for Hadron: its rules check the OS first, and many
+  read an rpm or dpkg database Hadron lacks. The CIS Distribution
+  Independent Linux benchmark reads the system itself. `test.sh cis`
+  runs it with cinc-auditor (InSpec's free build) in its image, over SSH
+  into the test VM, as root through `rootless`' sudo; on the host, not
+  CI, which has no VM.
+- **Level 2**, the benchmark's default, as fedora-coreos' CIS Fedora
+  level 2.
+- **Each control passes or is waived** (`test/cis-waivers.yaml`), with
+  its reason; the profile's own skips pass (a control of what the node
+  lacks, `only_if`, or left to a person, "Not implemented"). Most waivers
+  name the goss check that covers the control: the benchmark reads
+  `sshd_config` but not its drop-ins, `/etc/profile` but not
+  `profile.d`, its own text of the audit rules (ours are CIS Fedora's),
+  and InSpec knows no package nor service on Hadron (Kairos' tests check
+  those on the node, as `test/system/node.yaml`'s "no server nor client
+  CIS forbids"). The others are the nodes' choices, as fedora-coreos'
+  tailoring: no host firewall (Cilium), no SELinux, `rp_filter`, no
+  rsyslog nor cron, auditd suspending rather than halting.
+- **Fixed from the benchmark:** Hadron's `sshd_config` was `0644`, its
+  `/var/log/lastlog` belonged to gid 406, which no group has.
 
 ### W^X
 

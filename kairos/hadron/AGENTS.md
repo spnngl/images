@@ -41,14 +41,17 @@ for each choice: [REFERENCES.md](REFERENCES.md).
   is an `exec` bind mount ordered after `wx-remount.service`, its reason
   in REFERENCES.md ("W^X") and a check in its layer's `wx.yaml`
   (`test.sh wx`).
+- **CIS**: the benchmark (`test.sh cis`) passes each control, or
+  `test/cis-waivers.yaml` waives it with its reason: a goss check that
+  covers it, or the nodes' choice (REFERENCES.md, "CIS").
 
 ## Layout
 
 - `disk-image.sh`: the image for one architecture, made a qcow2 disk by
   AuroraBoot; `.qcow2.xz` to upload to Glance.
 - `vm.sh`, `test.sh`: a test VM on this host (QEMU, EFI, a NoCloud seed),
-  one per architecture, and the goss suites run on it. Files in `.work/`
-  (git-ignored).
+  one per architecture, and the goss suites and the CIS benchmark run on
+  it. Files in `.work/` (git-ignored).
 
 ## Build check
 
@@ -67,8 +70,8 @@ ARCH=${ARCH} kairos/hadron/vm.sh down
 `vm.sh check` boots the VM, runs `test.sh node` and `test.sh wx`,
 reboots, checks that `/var` and the machine ID outlived the reboot, that
 cloud-init wrote its files again and ran its commands once, then runs
-both again.
-It needs `qemu`, `xorriso` and `docker`.
+both again, and `test.sh cis`.
+It needs `qemu`, `xorriso`, `jq` and `docker`.
 
 Done when `kairos/hadron/.work/reports-${ARCH}/failed` is absent and each
 command exits 0, on both architectures. The architecture the host can't

@@ -131,6 +131,14 @@ chmod 0440 /etc/sudoers.d/{00-defaults,99-rootless}
 visudo -c
 chmod 0700 /etc/ssh/sshd_config.d
 chmod 0600 /etc/ssh/sshd_config.d/*.conf
+# Hadron's sshd_config is 0644: CIS wants sshd's config root's alone
+# (cis-dil-benchmark 5.2.1), as the drop-ins.
+chmod 0600 /etc/ssh/sshd_config
+# Hadron's lastlog belongs to gid 406, which no group has (utmp is 996):
+# CIS wants no file of an unknown group (cis-dil-benchmark 6.1.12). The
+# check fails the build once upstream fixes it.
+[[ "$(stat -c %g /var/log/lastlog)" = 406 ]]
+chgrp utmp /var/log/lastlog
 chmod 0755 /usr/libexec/{wx-remount,zram-swap,grype-scan,audit-metrics,zram-metrics}
 
 # PAM (Hadron's files/pam, as kairos-init leaves them; /etc/pam.d is the

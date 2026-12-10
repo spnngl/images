@@ -10,10 +10,12 @@
 #   check   boot a fresh VM and run the build check on it (AGENTS.md):
 #           test.sh node and wx, then a reboot keeps /var and the
 #           machine ID, cloud-init replays its files, not its commands,
-#           and both suites pass again
+#           both suites pass again, and test.sh cis
 #   ssh     run a command on the VM, or a script read from stdin when there
 #           is no command
 #   reboot  reboot the VM, wait until it answers over SSH again
+#   target  print the VM's SSH user, host, port and key file, for test.sh's
+#           tools that connect themselves
 #   log     print the VM's serial console
 #   down    stop the VM and delete its overlay; the test disk stays
 # ARCH defaults to the host's. One VM per architecture, both can run: SSH
@@ -189,6 +191,8 @@ check() {
         die "after a reboot, expected the machine ID twice, then 'written' and 1 (cloud-init), got: ${after}"
     kairos/hadron/test.sh node
     kairos/hadron/test.sh wx
+    # Once, the slowest: a node as it runs, rebooted.
+    kairos/hadron/test.sh cis
 }
 
 case "${1:-}" in
@@ -211,10 +215,11 @@ reboot)
     done
     die "the VM didn't come back, console:" "$(tail -n 40 "${dir}/console.log")"
     ;;
+target) echo "rootless 127.0.0.1 ${ssh_port} ${dir}/key" ;;
 log) cat "${dir}/console.log" ;;
 down)
     down_vm
     rm -rf "${dir}"/{overlay.qcow2,vars.fd,console.log,qemu.pid,seed,seed.iso}
     ;;
-*) die "usage: [ARCH=amd64|arm64] $0 disk|up|check|ssh [command...]|reboot|log|down" ;;
+*) die "usage: [ARCH=amd64|arm64] $0 disk|up|check|ssh [command...]|reboot|target|log|down" ;;
 esac

@@ -30,6 +30,7 @@ file:
       - '/^    set baseCmd="\$baseCmd \$hadronKargs"$/'
   /etc/sudoers.d/00-defaults: {exists: true, filetype: file, mode: "0440"}
   /etc/sudoers.d/99-rootless: {exists: true, filetype: file, mode: "0440"}
+  /etc/ssh/sshd_config: {exists: true, filetype: file, mode: "0600"}
   /etc/ssh/sshd_config.d: {exists: true, filetype: directory, mode: "0700"}
   /etc/ssh/sshd_config.d/00-hardening.conf:
     exists: true
@@ -67,6 +68,8 @@ file:
     mode: "0640"
     contents: ["/ -F path=/usr/bin/sudo -F perm=x .* -k privileged$/"]
   /etc/audit/rules.d/99-finalize.rules: {exists: true, mode: "0640"}
+  # Hadron's has a group no one has (Containerfile).
+  /var/log/lastlog: {exists: true, group: utmp}
   /etc/issue.net:
     exists: true
     contents: ["/^Authorized users only\\./"]

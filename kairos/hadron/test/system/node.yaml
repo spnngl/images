@@ -64,7 +64,8 @@ command:
     exit-status: 0
   # What the running sshd resolved, from every drop-in: ours come first.
   # OpenSSH 10 prints keywords capitalised. No warning: sshd knows every
-  # keyword of every drop-in.
+  # keyword of every drop-in. CIS's values too: the benchmark reads
+  # sshd_config alone, not its drop-ins (test/cis-waivers.yaml).
   sshd's effective settings are ours:
     exec: sshd -T
     exit-status: 0
@@ -73,6 +74,22 @@ command:
       - /^(?i)passwordauthentication no$/
       - /^(?i)kbdinteractiveauthentication no$/
       - "/^(?i)authorizedkeysfile /usr/lib/ssh/authorized_keys/%u( |$)/"
+      - /^(?i)loglevel verbose$/
+      - /^(?i)x11forwarding no$/
+      - /^(?i)maxauthtries [1-4]$/
+      - /^(?i)ignorerhosts yes$/
+      - /^(?i)hostbasedauthentication no$/
+      - /^(?i)permitemptypasswords no$/
+      - /^(?i)permituserenvironment no$/
+      - "!/^(?i)ciphers .*-cbc/"
+      - /^(?i)macs hmac-sha2-256-etm@openssh.com,hmac-sha2-512-etm@openssh.com,hmac-sha2-256,hmac-sha2-512$/
+      - "!/^(?i)kexalgorithms .*sha1/"
+      - /^(?i)clientaliveinterval 300$/
+      - /^(?i)logingracetime 60$/
+      - /^(?i)allowusers rootless$/
+      - "/^(?i)banner /etc/issue.net$/"
+      - /^(?i)allowtcpforwarding no$/
+      - /^(?i)maxstartups 10:30:60$/
     stderr: {have-len: 0}
   # As rootless, as a user would: sshd also refuses keys in a home it
   # doesn't own (StrictModes), which would hide a config change. sudo, not
@@ -183,6 +200,28 @@ command:
     exit-status: 0
     stdout: ["/^/var/lib/audit-metrics/audit.prom 644$/", "/^/var/lib/zram-metrics/zram.prom 644$/"]
     timeout: 120000
+  # CIS 1.6.2.4-5, 2.1.10, 2.2.x and 2.3.x, as Kairos' tests check them:
+  # the benchmark can't, InSpec knowing no package nor service on Hadron
+  # (test/cis-waivers.yaml). No such server's unit, no such client.
+  no server nor client CIS forbids:
+    exec: |
+      for u in xinetd avahi-daemon cups dhcpd isc-dhcp-server kea-dhcp4 slapd nfs-server \
+          rpcbind named bind9 vsftpd httpd apache2 nginx lighttpd dovecot cyrus-imapd smb smbd \
+          squid snmpd rsync rsyncd ypserv setroubleshootd mcstrans; do
+          for t in service socket; do
+              systemctl cat "${u}.${t}" >/dev/null 2>&1 && echo "${u}.${t}"
+          done
+      done
+      for c in ypbind rsh rlogin rcp talk telnet ldapsearch ldapadd Xorg Xwayland; do
+          command -v "${c}"
+      done
+      true
+    exit-status: 0
+    stdout: {have-len: 0}
+  # CIS 3.5.3: kube-proxy and Cilium program the kernel's firewall.
+  nftables is installed:
+    exec: nft --version
+    exit-status: 0
   no failed unit:
     exec: systemctl --failed --no-legend
     exit-status: 0
