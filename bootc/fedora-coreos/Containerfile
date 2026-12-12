@@ -125,10 +125,12 @@ dracut --force --reproducible --no-hostonly --omit 'ignition-conf ignition-conf-
 dnf -yq clean all
 rm -rf /var/log/* /var/cache/* /var/lib/dnf /tmp/* /run/dnf* /run/selinux-policy
 # State the packages leave: sysstat's pcp-libs, audisp-remote and tmpfiles.d
-# create theirs at runtime; openssh-server's migration flag, and the
-# selinux symlink above.
+# create theirs at runtime (krb5-libs' and samba-common's too, once the
+# security upgrade above updates them); openssh-server's migration flag,
+# and the selinux symlink above.
 rm -rf /var/lib/pcp /var/lib/rpm-state /var/lib/systemd/migrated /var/spool/audit \
-    /var/lib/selinux /var/lib/fwupd /var/lib/lastlog /var/lib/sss /var/lib/.ssh-host-keys-migration
+    /var/lib/selinux /var/lib/fwupd /var/lib/lastlog /var/lib/sss /var/lib/.ssh-host-keys-migration \
+    /var/kerberos /var/lib/samba
 # moby-engine's group, left behind by its removal.
 if getent group docker >/dev/null; then groupdel docker; fi
 EORUN

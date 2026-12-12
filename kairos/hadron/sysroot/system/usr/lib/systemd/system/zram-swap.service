@@ -1,0 +1,18 @@
+# Swap on zram0 (usr/libexec/zram-swap), as zram-generator's
+# systemd-zram-setup@.service and its swap unit together: set up before
+# swap.target, off at shutdown.
+[Unit]
+Description=Swap on compressed RAM (zram0)
+DefaultDependencies=no
+After=systemd-modules-load.service
+Before=swap.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/zram-swap
+ExecStop=/usr/sbin/swapoff /dev/zram0
+
+[Install]
+WantedBy=swap.target

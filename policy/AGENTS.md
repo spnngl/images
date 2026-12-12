@@ -5,7 +5,7 @@ Rego and run by [conftest](https://www.conftest.dev/) on every source of
 one kind of image. Reasons: `.github/REFERENCES.md`, "Policies".
 
 ```sh
-policy/conftest.sh containers   # or bootc; --sarif <dir> also writes code scanning results
+policy/conftest.sh containers   # or bootc, kairos; --sarif <dir> also writes code scanning results
 ```
 
 `conftest verify` runs first: every `*_test.rego`.
@@ -23,8 +23,11 @@ One folder per kind, one file per input, its namespace from its path.
 | `bootc.bake` | Bake's resolved definition | `bootc/docker-bake.hcl`: `tags()`, `BASE_VERSION`, source label |
 | `bootc.signature` | every `policy.json` and `registries.d` file of `bootc/*/sysroot/`, as one input | `.github/AGENTS.md`: the registries' signature scopes |
 | `bootc.units` | the units of `bootc/fedora-coreos/sysroot/{vm,metal}/` | `bootc/fedora-coreos/AGENTS.md`: one image for VMs and dedicated servers |
+| `kairos.containerfile` | `kairos/*/Containerfile` | `kairos/AGENTS.md`: versions without a default, no digest |
+| `kairos.bake` | Bake's resolved definition | `kairos/AGENTS.md`: source label |
+| `kairos.units` | the units of `kairos/*/sysroot/vm/` | `kairos/hadron/AGENTS.md`: one image for VMs and bare metal |
 
-`lib/dockerfile.rego` reads a Containerfile's stages, for both kinds.
+`lib/dockerfile.rego` reads a Containerfile's stages, for every kind.
 
 ## Rules
 

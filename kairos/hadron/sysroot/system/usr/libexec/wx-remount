@@ -1,0 +1,26 @@
+#!/bin/bash
+# Remount the writable filesystems nosuid,nodev,noexec: files that anything
+# can write (cloud-init, a pod, an attacker) can't be executed directly. See
+# usr/lib/systemd/system/wx-remount.service.
+set -euo pipefail
+
+# Every read-write mount of a filesystem that holds files: /oem, /usr/local,
+# the /etc and /srv overlays, each of immucore's persistent binds (/var,
+# /opt, /home, /etc/kubernetes...; REFERENCES.md, "Layout"), the tmpfs.
+# Listed, not named as on fedora-coreos: Kairos' layout and kairos-init's
+# binds change between releases, and a new one must not stay exec. Not
+# devtmpfs: noexec there breaks PROT_EXEC maps of /dev/zero. Not the pseudo
+# filesystems (proc, sysfs, cgroup2...): they hold no one's files. / is
+# read-only, the image's.
+status=0
+mapfile -t mounts < <(findmnt --noheadings --raw --options rw \
+    --types ext2,ext3,ext4,xfs,btrfs,vfat,overlay,tmpfs --output TARGET | sort -u)
+(( ${#mounts[@]} )) || { echo "wx-remount: no writable mount found" >&2; exit 1; }
+for mount in "${mounts[@]}"; do
+    # bind: only this mount point's flags change, not its superblock's,
+    # which other mount points share (a persistent bind and /usr/local).
+    # A bind remount sets every per-mount flag it is given and clears the
+    # others: only read-write mounts are listed.
+    mount -o remount,bind,nosuid,nodev,noexec "${mount}" || status=1
+done
+exit "${status}"

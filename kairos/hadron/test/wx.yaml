@@ -1,0 +1,6 @@
+# test.sh wx: W^X, the noexec mounts and their exceptions, one suite per
+# layer that has either (listed, not globbed: a layer's checks are added
+# with the layer).
+gossfile:
+  system/wx.yaml: {}
+  cloud-init/wx.yaml: {}

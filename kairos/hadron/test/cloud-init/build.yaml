@@ -1,0 +1,52 @@
+# The cloud-init layer's files (sysroot/cloud-init/, the Containerfile's
+# python, cloud-init-build and cloud-init stages).
+
+file:
+  # The image's, not the one meson renders.
+  /etc/cloud/cloud.cfg:
+    exists: true
+    contents: ["/^  distro: arch$/", "/^network: {config: disabled}$/"]
+  /usr/lib/hadron/cloud-init-stage: {exists: true, filetype: file, mode: "0755"}
+  # The generator enables cloud-init.target when ds-identify finds a
+  # datasource; it looks for ds-identify there (--libexecdir=lib).
+  /usr/lib/systemd/system-generators/cloud-init-generator: {exists: true, mode: "0755"}
+  /usr/lib/cloud-init/ds-identify: {exists: true, mode: "0755"}
+  # W^X's exception for cloud-init's scripts.
+  /usr/lib/systemd/system/sysinit.target.wants/var-lib-cloud.mount: {exists: true, filetype: symlink, linked-to: ../var-lib-cloud.mount}
+  # What only builds or develops with Python (the python stage).
+  /usr/lib/python3.15/ensurepip: {exists: false}
+  /usr/lib/python3.15/site-packages/pip: {exists: false}
+
+command:
+  # The stdlib's ssl and hashlib run on the base's OpenSSL, whose FIPS
+  # provider the node runs, not on the toolchain's (another release).
+  Python uses the base's OpenSSL:
+    exec: '[ "$(python3 -c "import ssl; print(ssl.OPENSSL_VERSION)")" = "$(openssl version | sed "s/ (Library: .*//")" ]'
+    exit-status: 0
+  # Each unit starts its stage through cloud-init-stage (the
+  # cloud-init-build stage's sed): Hadron has no nc.
+  cloud-init's units start their stage without nc:
+    exec: |
+      for s in local network config final; do
+          grep -l "^ExecStart=/usr/lib/hadron/cloud-init-stage ${s}$" /usr/lib/systemd/system/cloud-*.service || exit 1
+      done
+      ! grep -rlw nc /usr/lib/systemd/system/cloud-*.service
+    exit-status: 0
+  # cloud-init would only log an unknown name: each module, datasource and
+  # the distro of cloud.cfg imports.
+  cloud.cfg's modules, datasources and distro import:
+    exec: |
+      python3 - <<'EOF'
+      import importlib
+      import yaml
+      with open("/etc/cloud/cloud.cfg") as f:
+          cfg = yaml.safe_load(f)
+      names = [f"cloudinit.distros.{cfg['system_info']['distro']}"]
+      names += [f"cloudinit.sources.DataSource{d}" for d in cfg["datasource_list"]]
+      for stage in ("cloud_init_modules", "cloud_config_modules", "cloud_final_modules"):
+          for m in cfg[stage]:
+              names.append(f"cloudinit.config.cc_{m[0] if isinstance(m, list) else m}")
+      for n in names:
+          importlib.import_module(n)
+      EOF
+    exit-status: 0

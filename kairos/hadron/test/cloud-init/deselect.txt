@@ -1,0 +1,7 @@
+# cloud-init's unit tests that can't pass on this image, deselected by the
+# Containerfile's cloud-init-test stage: one pytest node ID per line, then
+# `#` and the reason.
+tests/unittests/analyze/test_dump.py::TestParseCILogLine::test_parse_logline_returns_event_for_amazon_linux_2_line  # Python 3.15's strptime refuses a day without a year (cpython#70647), which the test itself parses: `cloud-init analyze` of a syslog line, unused on a node.
+tests/unittests/config/test_schema.py::TestValidateCloudConfigSchema::test_validateconfig_schema_non_strict_emits_warnings  # Order-dependent under -n auto: after some tests on the same worker the warning is captured twice, which the test's first assert allows and its unpack doesn't.
+tests/unittests/config/test_schema.py::TestValidateCloudConfigSchema::test_validateconfig_schema_sensitive  # Same as the test above.
+tests/unittests/cmd/devel/test_render.py::TestRender::test_renders_instance_data_vars_in_template  # Timing-dependent: it expects the last log record to be the jinja one, but rendering slower than cloudinit.performance.Timed's 10 ms threshold, as under emulation, logs one after it.

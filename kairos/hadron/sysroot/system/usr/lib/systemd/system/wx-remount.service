@@ -1,0 +1,24 @@
+# W^X: nothing that is writable at runtime may be executed (units run their
+# scripts from /usr, or through an interpreter: `bash <file>`; noexec doesn't
+# stop an interpreter from reading a script, it is defense in depth). The
+# exceptions are bind mounts with exec, ordered after this unit, which
+# remounts every writable mount there is: var-lib-cloud.mount (cloud-init
+# layer).
+#
+# After cos-setup-fs.service, Kairos' fs stage, itself after
+# local-fs.target: immucore's mounts are all there by then (the initramfs
+# makes them), and the fs stage's too. A mount made later (logind's
+# /run/user, the kubelet's) keeps its own flags.
+[Unit]
+Description=Remount the writable filesystems noexec
+DefaultDependencies=no
+After=local-fs.target cos-setup-fs.service
+Before=sysinit.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/wx-remount
+
+[Install]
+WantedBy=sysinit.target

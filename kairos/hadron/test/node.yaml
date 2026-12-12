@@ -1,0 +1,6 @@
+# test.sh node: the booted node's checks, one suite per layer (listed, not
+# globbed: a layer's checks are added with the layer).
+gossfile:
+  system/node.yaml: {}
+  cloud-init/node.yaml: {}
+  vm/node.yaml: {}

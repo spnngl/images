@@ -1,0 +1,27 @@
+# The booted node, cloud-init layer: cloud-init ran from the datasource
+# (the test VM's: vm.sh's NoCloud seed). What its user data did, and a
+# reboot's replay, vm.sh check checks.
+
+command:
+  # Exit 0: done, no error; 2: done with recoverable errors (degraded);
+  # 1: failed.
+  cloud-init finished without error:
+    exec: cloud-init status --wait --long
+    exit-status: 0
+    stdout: ["/^status: done$/"]
+    timeout: 300000
+  # set_hostname, at every boot: /etc/hostname is in RAM.
+  the hostname is the datasource's:
+    exec: '[ "$(hostname)" = "$(cloud-init query local_hostname)" ]'
+    exit-status: 0
+  # The datasource the unit tests can't reach: ds-identify's, then
+  # cloud-init's.
+  cloud-init found a datasource:
+    exec: cloud-init query platform
+    exit-status: 0
+    stdout: ["!/^none$/"]
+  # cloud-init-stage started each stage, which cloud-init-main.service
+  # ran, then exited.
+  cloud-init's stages ran:
+    exec: systemctl is-active cloud-init-local cloud-init-network cloud-config cloud-final
+    exit-status: 0

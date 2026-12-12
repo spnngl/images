@@ -1,0 +1,29 @@
+# All of /var persistent, as on fedora-coreos, in place of Kairos' tmpfs
+# overlay on /var with a list of persistent folders below it
+# (REFERENCES.md, "Layout"). Only /etc and /srv stay in RAM.
+#
+# immucore reads the layout from /run/cos/cos-layout.env, which
+# 00_rootfs.yaml writes in this same rootfs stage: this file runs after it
+# (and after 01_extra_binds.yaml), and before rootfs.after adds the
+# CUSTOM_BIND_MOUNTS. Every /var/... entry of PERSISTENT_STATE_PATHS gives
+# way to /var itself. immucore still binds /var/log/audit, which it always
+# adds, inside /var: it mounts the shallower path first.
+name: "Hadron layout"
+stages:
+  rootfs:
+    # 00_rootfs.yaml's condition for the active system's layout.
+    - if: '[ ! -e "/run/cos/recovery_mode" ] && [ ! -e "/run/cos/autoreset_mode" ] && [ ! -e "/run/cos/uki_install_mode" ]'
+      name: "Persist all of /var"
+      commands:
+        - |
+          . /run/cos/cos-layout.env
+          paths=/var
+          for p in ${PERSISTENT_STATE_PATHS}; do
+              case "${p}" in
+              /var | /var/*) ;;
+              *) paths="${paths} ${p}" ;;
+              esac
+          done
+          sed -i -e '/^RW_PATHS=/d' -e '/^PERSISTENT_STATE_PATHS=/d' /run/cos/cos-layout.env
+          echo 'RW_PATHS="/etc /srv"' >> /run/cos/cos-layout.env
+          echo "PERSISTENT_STATE_PATHS=\"${paths}\"" >> /run/cos/cos-layout.env

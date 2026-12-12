@@ -1,0 +1,7 @@
+# The vm layer's files (sysroot/vm/): networkd skips them on bare metal by
+# what systemd-detect-virt says.
+
+file:
+  /usr/lib/systemd/network/99-vm-dhcp.network:
+    exists: true
+    contents: ["/^Virtualization=vm$/", "/^DHCP=ipv4$/"]

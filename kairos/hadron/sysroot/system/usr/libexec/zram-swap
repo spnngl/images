@@ -1,0 +1,30 @@
+#!/bin/bash
+# Swap on zram0, compressed RAM, as fedora-coreos' zram-generator drop-in
+# (bootc/fedora-coreos/sysroot/system/usr/lib/systemd/zram-generator.conf.d/
+# 50-swap.conf): Hadron has no zram-generator. Without swap, the kernel can
+# only reclaim file pages: under memory pressure it drops programs' code
+# and reads it back from disk at the next fault. With zram, cold anonymous
+# memory is compressed instead. See usr/lib/systemd/system/zram-swap.service.
+set -euo pipefail
+
+modprobe zram
+# Already set up (the unit started again): zram refuses to resize an
+# initialised device.
+if [[ "$(< /sys/block/zram0/initstate)" == 1 ]]; then
+    exit 0
+fi
+# zstd over the kernel's default, lzo-rle: less RAM for the same swapped
+# pages, for more CPU. Level 5 over zstd's default 3: a better ratio for
+# slower compression, while decompression, which a swap-in waits for,
+# stays as fast. Both before the size: zram locks them once the device is
+# sized. https://docs.kernel.org/admin-guide/blockdev/zram.html
+echo zstd > /sys/block/zram0/comp_algorithm
+echo 'algo=zstd level=5' > /sys/block/zram0/algorithm_params
+# 20% of RAM, as node sizes differ; within zram-generator's advised 0.1 to
+# 0.5. Full, at zstd's usual 3 to 4 times, it holds 5 to 7% of RAM, charged
+# to no cgroup.
+mem_kib="$(awk '$1 == "MemTotal:" { print $2 }' /proc/meminfo)"
+echo "$(( mem_kib * 1024 / 5 ))" > /sys/block/zram0/disksize
+mkswap /dev/zram0
+# zram-generator's priority: above any disk swap.
+swapon --priority 100 /dev/zram0

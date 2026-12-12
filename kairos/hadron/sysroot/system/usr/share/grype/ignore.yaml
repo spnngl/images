@@ -1,0 +1,10 @@
+# grype's ignore rules for the nodes (grype.timer), read by
+# usr/libexec/grype-scan: the fixable vulnerabilities this image can't fix
+# itself, kept out of grype.prom.
+#
+# Each rule names the package's exact version: an update of the package ends
+# the rule, and the vulnerability comes back if the update doesn't fix it.
+# Delete a rule once grype.json lists it under `ignoredMatches` no more.
+# Ignored matches stay in grype.json; grype.prom only counts them
+# (grype_ignored_matches).
+ignore: []

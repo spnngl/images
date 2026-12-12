@@ -1,0 +1,9 @@
+# cloud-init's runtime dependencies (its requirements.txt at the pinned tag),
+# less what this image doesn't use: oauthlib (MAAS, webhook reporting) and
+# jsonschema (the optional schema check; rpds-py, Rust). Locked with hashes
+# in requirements.txt: see that file's header.
+configobj
+jinja2
+jsonpatch
+pyyaml
+requests

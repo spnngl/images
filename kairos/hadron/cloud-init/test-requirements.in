@@ -1,0 +1,13 @@
+# cloud-init's unit tests (its test-requirements.txt at the pinned tag),
+# on the image's runtime dependencies. Locked with hashes in
+# test-requirements.txt: see that file's header.
+-c requirements.txt
+jsonschema
+packaging
+passlib
+pyfakefs
+pyserial
+pytest
+pytest-mock
+pytest-xdist
+responses

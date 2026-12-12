@@ -12,6 +12,9 @@ Sources and the reason for each choice: [REFERENCES.md](REFERENCES.md).
   disk images. Their
   `gate-bootc` and `gate` jobs are the checks the `main` ruleset
   requires: each one's `needs` lists every job a pull request runs.
+- `build-kairos.yml`: lint, build and test the kairos images that
+  changed, both platforms, with their reports; nothing pushed yet
+  (REFERENCES.md). Its gate: `gate-kairos`.
 - `actions/bake-*`: the composite actions the build workflows share (see
   "Bake workflows").
 - `renovate.yml`: validates `renovate.json5`, and that Renovate reads
@@ -54,7 +57,7 @@ Rules of the actions, so a workflow stays a list of `uses:`:
   Never export one build twice (an OCI layout beside the push): the
   digest bake reports is then not the pushed one.
 - A new action input has a default or a reason in `REFERENCES.md`.
-- A kind's `structure-test.yaml` (`containers/`, `bootc/`) holds
+- A kind's `structure-test.yaml` (`containers/`, `bootc/`, `kairos/`) holds
   metadata tests alone: `kind-test` reads each pushed image's config,
   never runs it. File and command tests go in an image's own.
 

@@ -1,0 +1,15 @@
+# W^X's exception of this layer: var-lib-cloud.mount, exec, where cloud-init
+# runs its scripts from. That it ran the seed's runcmd: vm.sh check.
+
+mount:
+  /var/lib/cloud: {exists: true, opts: {not: {contain-element: noexec}}}
+
+command:
+  # coreutils is multi-call: a copy named `true` is true.
+  a copy in /var/lib/cloud runs:
+    exec: |
+      d=/var/lib/cloud/wx-test
+      mkdir -p "${d}" && cp /usr/bin/true "${d}/true" && "${d}/true"; rc=$?
+      rm -rf "${d}"
+      exit "${rc}"
+    exit-status: 0

@@ -1,0 +1,7 @@
+# What the Containerfile reads, nothing else: a change to the scripts or the
+# docs doesn't rebuild the image.
+*
+!cloud-init/
+!kargs.sh
+!sysroot/
+!test/

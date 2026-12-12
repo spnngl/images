@@ -1,0 +1,257 @@
+# The booted node, system layer: kernel, layout, users, sshd. test.sh runs
+# it as root, one check at a time: some commands change state, then
+# restore it.
+
+command:
+  # usr/lib/hadron/kargs.d reached the boot entry (kargs.sh), once each.
+  kernel arguments of kargs.d, once each:
+    exec: |
+      args=$(sed -n 's/^    set hadronKargs="\(.*\)"$/\1/p' /etc/cos/bootargs.cfg)
+      [ -n "${args}" ] || exit 1
+      for a in ${args}; do
+          [ "$(tr ' ' '\n' </proc/cmdline | grep -cxF -- "${a}")" = 1 ] || { echo "${a}"; exit 1; }
+      done
+    exit-status: 0
+  # kargs.d/20-fips.conf, and the initramfs' self-tests passed.
+  the kernel is in FIPS mode:
+    exec: cat /proc/sys/crypto/fips_enabled
+    exit-status: 0
+    stdout: [/^1$/]
+  the kernel is locked down:
+    exec: cat /sys/kernel/security/lockdown
+    exit-status: 0
+    stdout: ["[integrity]"]
+  # system/oem/02_hadron_layout.yaml: /var on COS_PERSISTENT, whole; /etc
+  # and /srv the only overlays, in RAM.
+  /var is persistent, whole:
+    exec: findmnt -n -o SOURCE /var
+    exit-status: 0
+    stdout: ["/\\[/\\.state/var\\.bind\\]$/"]
+  only /etc and /srv are overlays:
+    exec: findmnt -n -r -t overlay -o TARGET | sort
+    exit-status: 0
+    stdout: ["/^/etc$/", "/^/srv$/", "!/^/var/"]
+  # disk-image.sh's disk: one active slot, no passive, no recovery.
+  one active slot, no passive, no recovery:
+    exec: |
+      for l in COS_ACTIVE COS_PERSISTENT COS_OEM COS_STATE; do
+          blkid -L "${l}" >/dev/null || { echo "no ${l}"; exit 1; }
+      done
+      for l in COS_PASSIVE COS_RECOVERY; do
+          ! blkid -L "${l}" >/dev/null || { echo "${l}"; exit 1; }
+      done
+      kairos-agent state get boot
+    exit-status: 0
+    stdout: [/^active_boot$/]
+  rootless password is locked:
+    exec: passwd -S rootless
+    exit-status: 0
+    stdout: [/^rootless L /]
+  root password is locked:
+    exec: passwd -S root
+    exit-status: 0
+    stdout: [/^root L /]
+  # etc/hostname, while nothing replaced it (cloud-init, when a datasource
+  # gives a hostname): its wildcards filled from the machine ID.
+  the default hostname is the machine's:
+    exec: "! grep -qxF 'node-????-????' /etc/hostname || hostname | grep -xE 'node-[0-9a-f]{4}-[0-9a-f]{4}'"
+    exit-status: 0
+  SSH host keys are root:root 0600:
+    exec: |
+      for k in /etc/ssh/ssh_host_*_key; do
+          [ "$(stat -c %U:%G:%a "${k}")" = root:root:600 ] || { echo "${k}"; exit 1; }
+      done
+    exit-status: 0
+  # What the running sshd resolved, from every drop-in: ours come first.
+  # OpenSSH 10 prints keywords capitalised. No warning: sshd knows every
+  # keyword of every drop-in. CIS's values too: the benchmark reads
+  # sshd_config alone, not its drop-ins (test/cis-waivers.yaml).
+  sshd's effective settings are ours:
+    exec: sshd -T
+    exit-status: 0
+    stdout:
+      - /^(?i)permitrootlogin no$/
+      - /^(?i)passwordauthentication no$/
+      - /^(?i)kbdinteractiveauthentication no$/
+      - "/^(?i)authorizedkeysfile /usr/lib/ssh/authorized_keys/%u( |$)/"
+      - /^(?i)loglevel verbose$/
+      - /^(?i)x11forwarding no$/
+      - /^(?i)maxauthtries [1-4]$/
+      - /^(?i)ignorerhosts yes$/
+      - /^(?i)hostbasedauthentication no$/
+      - /^(?i)permitemptypasswords no$/
+      - /^(?i)permituserenvironment no$/
+      - "!/^(?i)ciphers .*-cbc/"
+      - /^(?i)macs hmac-sha2-256-etm@openssh.com,hmac-sha2-512-etm@openssh.com,hmac-sha2-256,hmac-sha2-512$/
+      - "!/^(?i)kexalgorithms .*sha1/"
+      - /^(?i)clientaliveinterval 300$/
+      - /^(?i)logingracetime 60$/
+      - /^(?i)allowusers rootless$/
+      - "/^(?i)banner /etc/issue.net$/"
+      - /^(?i)allowtcpforwarding no$/
+      - /^(?i)maxstartups 10:30:60$/
+    stderr: {have-len: 0}
+  # As rootless, as a user would: sshd also refuses keys in a home it
+  # doesn't own (StrictModes), which would hide a config change. sudo, not
+  # runuser: Hadron has none.
+  sshd ignores keys in /etc and ~/.ssh:
+    exec: |
+      sudo -u rootless -H -- bash -c 'cd ~ || exit 1
+          t=$(mktemp -d) && ssh-keygen -q -t ed25519 -N "" -f "${t}/key" || exit 1
+          sudo install -D -m 0644 "${t}/key.pub" /etc/ssh/authorized_keys/rootless
+          install -D -m 0600 "${t}/key.pub" ~/.ssh/authorized_keys
+          ssh -i "${t}/key" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+              -o LogLevel=ERROR rootless@127.0.0.1 true && rc=0 || rc=$?
+          sudo rm -rf /etc/ssh/authorized_keys
+          rm -rf ~/.ssh "${t}"
+          [ "${rc}" = 255 ]'
+    exit-status: 0
+    timeout: 30000
+  # usr/lib/sysctl.d: each of our keys has our value, none overridden
+  # (kairos-init's 99-kairos-cis.conf sorts before ours). A glob key
+  # (conf.*) isn't one sysctl reads back.
+  our sysctl settings hold:
+    exec: |
+      grep -hE '^[a-z]' /usr/lib/sysctl.d/99[0-9]-*.conf | grep -v '\*' |
+          while IFS=' =' read -r key value; do
+              [ "$(sysctl -n "${key}")" = "${value}" ] || { echo "${key}: $(sysctl -n "${key}")"; exit 1; }
+          done
+    exit-status: 0
+    stdout: {have-len: 0}
+  # 990-cis.conf over kairos-init's 2 for all: Cilium's links filter in
+  # the kernel's higher of all and the link's. default keeps kairos-init's.
+  rp_filter is off for all links, strict for new ones:
+    exec: sysctl -n net.ipv4.conf.all.rp_filter net.ipv4.conf.default.rp_filter
+    exit-status: 0
+    stdout: ["/^0$/", "/^2$/"]
+  # usr/lib/modprobe.d/hardening.conf: modprobe runs /bin/false instead.
+  blocked modules don't load:
+    exec: |
+      sed -n 's/^install \([^ ]*\) \/bin\/false$/\1/p' /usr/lib/modprobe.d/hardening.conf |
+          while read -r m; do
+              modprobe -n -v "${m}" 2>&1 | grep -q '^install /bin/false' || { echo "${m}"; exit 1; }
+          done
+    exit-status: 0
+    stdout: {have-len: 0}
+  # Our rules loaded and locked (-e 2). A rule auditctl refused fails
+  # audit-rules.service: no failed unit.
+  audit rules are locked:
+    exec: auditctl -s
+    exit-status: 0
+    stdout: ["/^enabled 2$/"]
+  # Every key of our rules, and the rule that leaves services and pods
+  # out (10-base.rules). auditctl -l prints a syscall rule's key as -F.
+  audit rules of every file are loaded:
+    exec: |
+      l=$(auditctl -l)
+      keys='time-change system-locale identity logins session scope access perm_mod mounts delete perm_chng usermod kernel_modules privileged user_emulation'
+      for k in ${keys}; do
+          grep -qE -- "(-k |key=)${k}\$" <<<"${l}" || { echo "${k}"; exit 1; }
+      done
+      grep -q -- '-a never,task -F auid=-1' <<<"${l}" || { echo 'task,never'; exit 1; }
+    exit-status: 0
+    stdout: {have-len: 0}
+  # auditd's records go to the journal through the syslog plugin, not
+  # the kernel's audit socket, which would log every record twice.
+  journald doesn't read the kernel's audit socket:
+    exec: systemctl is-enabled systemd-journald-audit.socket
+    exit-status: 1
+    stdout: [masked]
+  # The journal is on disk this boot: journald writes the flag once it
+  # flushed /run to /var/log/journal (systemd-journal-flush.service.d).
+  journal is persistent:
+    exec: test -e /run/systemd/journal/flushed
+    exit-status: 0
+  # audisp-syslog logs without an identifier: found by its command.
+  audit records reach the journal:
+    exec: journalctl -b _COMM=audisp-syslog -n 1 -q --no-pager | grep -q 'type='
+    exit-status: 0
+  # An expired password would block key logins too (PAM's account stack).
+  rootless's password never expires:
+    exec: chage -l rootless
+    exit-status: 0
+    stdout: ["/^Password expires\\s*: never$/", "/^Account expires\\s*: never$/"]
+  # etc/profile.d/tmout.sh, and Hadron's umask, in a login shell.
+  a login shell has TMOUT, read-only, and umask 027:
+    exec: |
+      sudo -u rootless bash -lc 'echo "${TMOUT}"; umask; if (TMOUT=0) 2>/dev/null; then echo writable; fi'
+    exit-status: 0
+    stdout: ["/^900$/", "/^0027$/", "!writable"]
+  # usr/lib/systemd/timesyncd.conf.d/10-servers.conf: Hadron's fallback
+  # servers are Google's only.
+  timesyncd uses our servers:
+    exec: timedatectl show-timesync -p SystemNTPServers --value
+    exit-status: 0
+    stdout: ["/^time.cloudflare.com time.google.com$/"]
+  # zram-swap.service: zram0, zstd, the only swap.
+  swap is zram0, zstd:
+    exec: |
+      swapon --show=NAME,PRIO --noheadings
+      cat /sys/block/zram0/comp_algorithm
+    exit-status: 0
+    stdout: ["/^/dev/zram0 +100$/", "[zstd]"]
+  # The metrics units, run once: their output for node-exporter, 0644.
+  audit-metrics and zram-metrics write their metrics:
+    exec: |
+      systemctl start audit-metrics.service zram-metrics.service || exit 1
+      stat -c '%n %a' /var/lib/audit-metrics/audit.prom /var/lib/zram-metrics/zram.prom
+      grep -c '^audit_' /var/lib/audit-metrics/audit.prom >/dev/null
+      grep -c '^zram_' /var/lib/zram-metrics/zram.prom >/dev/null
+    exit-status: 0
+    stdout: ["/^/var/lib/audit-metrics/audit.prom 644$/", "/^/var/lib/zram-metrics/zram.prom 644$/"]
+    timeout: 120000
+  # CIS 1.6.2.4-5, 2.1.10, 2.2.x and 2.3.x, as Kairos' tests check them:
+  # the benchmark can't, InSpec knowing no package nor service on Hadron
+  # (test/cis-waivers.yaml). No such server's unit, no such client.
+  no server nor client CIS forbids:
+    exec: |
+      for u in xinetd avahi-daemon cups dhcpd isc-dhcp-server kea-dhcp4 slapd nfs-server \
+          rpcbind named bind9 vsftpd httpd apache2 nginx lighttpd dovecot cyrus-imapd smb smbd \
+          squid snmpd rsync rsyncd ypserv setroubleshootd mcstrans; do
+          for t in service socket; do
+              systemctl cat "${u}.${t}" >/dev/null 2>&1 && echo "${u}.${t}"
+          done
+      done
+      for c in ypbind rsh rlogin rcp talk telnet ldapsearch ldapadd Xorg Xwayland; do
+          command -v "${c}"
+      done
+      true
+    exit-status: 0
+    stdout: {have-len: 0}
+  # CIS 3.5.3: kube-proxy and Cilium program the kernel's firewall.
+  nftables is installed:
+    exec: nft --version
+    exit-status: 0
+  no failed unit:
+    exec: systemctl --failed --no-legend
+    exit-status: 0
+    stdout: {have-len: 0}
+
+file:
+  /home/rootless:
+    exists: true
+    filetype: directory
+    owner: rootless
+    mode: "0700"
+
+user:
+  # Made at boot by sysusers.d.
+  rootless:
+    exists: true
+    uid: 1500
+    gid: 1500
+    home: /home/rootless
+    shell: /bin/bash
+    groups: [wheel]
+  # 10_accounting.yaml, removed.
+  kairos: {exists: false}
+
+service:
+  auditd: {running: true}
+  systemd-timesyncd: {running: true}
+  grype.timer: {running: true}
+  audit-metrics.timer: {running: true}
+  zram-metrics.timer: {running: true}
+  sshd: {running: true}
+  systemd-networkd: {running: true}
+  systemd-resolved: {running: true}

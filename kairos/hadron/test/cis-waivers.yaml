@@ -1,0 +1,443 @@
+# Waivers of the CIS benchmark test.sh cis runs (dev-sec's
+# cis-dil-benchmark, level 2): each control the nodes don't pass, and why.
+# InSpec skips a waived control. Most are covered another way: by a goss
+# check of test/ (named), when the benchmark reads a file or a form the
+# image doesn't use, or can't check Hadron at all (InSpec knows no package
+# nor service there). The others are the nodes' choices, as fedora-coreos'
+# OpenSCAP tailoring (bootc/fedora-coreos/REFERENCES.md, "OpenSCAP").
+# Format: https://docs.chef.io/inspec/waivers/
+
+# Filesystems and partitions
+
+cis-dil-benchmark-1.1.1.6:
+  run: false
+  justification: >-
+    squashfs is built into Hadron's kernel, where modprobe.d can't reach it.
+cis-dil-benchmark-1.1.1.8:
+  run: false
+  justification: >-
+    vfat is built into Hadron's kernel, and is the EFI partition's.
+cis-dil-benchmark-1.1.7:
+  run: false
+  justification: >-
+    Kairos' layout: COS_PERSISTENT holds /var whole. wx-remount mounts every
+    writable filesystem nosuid,nodev,noexec (test.sh wx); a node whose disk
+    fills is replaced (MachineHealthCheck).
+cis-dil-benchmark-1.1.11:
+  run: false
+  justification: As 1.1.7, for /var/log.
+cis-dil-benchmark-1.1.23:
+  run: false
+  justification: >-
+    usb-storage is built into Hadron's kernel, where modprobe.d can't reach
+    it. Cloud VMs have no USB storage.
+
+# Integrity, boot, mandatory access control
+
+cis-dil-benchmark-1.3.1:
+  run: false
+  justification: >-
+    No AIDE: the OS is the image's, its /usr read-only, its /etc reset at
+    each boot. A changed node is replaced by a new image.
+cis-dil-benchmark-1.3.2:
+  run: false
+  justification: As 1.3.1.
+cis-dil-benchmark-1.4.1:
+  run: false
+  justification: >-
+    No /boot/grub: Kairos' GRUB config is on the EFI and state partitions,
+    which no node process mounts.
+cis-dil-benchmark-1.4.2:
+  run: false
+  justification: >-
+    No GRUB password: the console is the cloud's, access-controlled by
+    OpenStack, and an attacker on it can reattach the disk anyway.
+cis-dil-benchmark-1.5.2:
+  run: false
+  justification: >-
+    The benchmark greps dmesg for x86's NX line: arm64's kernel prints
+    none, its MMU always has execute-never.
+cis-dil-benchmark-1.6.1.1:
+  run: false
+  justification: >-
+    Hadron ships neither SELinux policy nor AppArmor (selinux=0);
+    fedora-coreos' nodes ran SELinux permissive. Pods are confined by
+    namespaces, seccomp and Pod Security.
+cis-dil-benchmark-1.6.2.2:
+  run: false
+  justification: As 1.6.1.1.
+cis-dil-benchmark-1.6.2.3:
+  run: false
+  justification: As 1.6.1.1.
+cis-dil-benchmark-1.6.2.4:
+  run: false
+  justification: >-
+    InSpec knows no package on Hadron. Checked by goss: "no server nor
+    client CIS forbids" (test/system/node.yaml).
+cis-dil-benchmark-1.6.2.5:
+  run: false
+  justification: As 1.6.2.4.
+
+# Services and clients: InSpec knows no package nor service on Hadron
+
+cis-dil-benchmark-2.1.10:
+  run: false
+  justification: >-
+    Checked by goss: "no server nor client CIS forbids"
+    (test/system/node.yaml).
+cis-dil-benchmark-2.2.1.1:
+  run: false
+  justification: >-
+    Time comes from systemd-timesyncd, which the benchmark doesn't know.
+    Checked by goss: "timesyncd uses our servers", systemd-timesyncd
+    running (test/system/node.yaml).
+cis-dil-benchmark-2.2.2:
+  run: false
+  justification: As 2.1.10.
+cis-dil-benchmark-2.2.3:
+  run: false
+  justification: As 2.1.10.
+cis-dil-benchmark-2.2.4:
+  run: false
+  justification: As 2.1.10.
+cis-dil-benchmark-2.2.5:
+  run: false
+  justification: As 2.1.10.
+cis-dil-benchmark-2.2.6:
+  run: false
+  justification: As 2.1.10.
+cis-dil-benchmark-2.2.7:
+  run: false
+  justification: As 2.1.10.
+cis-dil-benchmark-2.2.8:
+  run: false
+  justification: As 2.1.10.
+cis-dil-benchmark-2.2.9:
+  run: false
+  justification: As 2.1.10.
+cis-dil-benchmark-2.2.10:
+  run: false
+  justification: As 2.1.10.
+cis-dil-benchmark-2.2.11:
+  run: false
+  justification: As 2.1.10.
+cis-dil-benchmark-2.2.12:
+  run: false
+  justification: As 2.1.10.
+cis-dil-benchmark-2.2.13:
+  run: false
+  justification: As 2.1.10.
+cis-dil-benchmark-2.2.14:
+  run: false
+  justification: As 2.1.10.
+cis-dil-benchmark-2.2.16:
+  run: false
+  justification: As 2.1.10.
+cis-dil-benchmark-2.2.17:
+  run: false
+  justification: As 2.1.10.
+cis-dil-benchmark-2.3.1:
+  run: false
+  justification: As 2.1.10.
+cis-dil-benchmark-2.3.2:
+  run: false
+  justification: As 2.1.10.
+cis-dil-benchmark-2.3.3:
+  run: false
+  justification: As 2.1.10.
+cis-dil-benchmark-2.3.4:
+  run: false
+  justification: As 2.1.10.
+cis-dil-benchmark-2.3.5:
+  run: false
+  justification: As 2.1.10.
+
+# Network
+
+cis-dil-benchmark-3.2.7:
+  run: false
+  justification: >-
+    rp_filter is 0 for all links: the kernel applies the higher of all and
+    the link's, and Cilium's links need 0. New links keep 2
+    (usr/lib/sysctl.d/990-cis.conf, REFERENCES.md "CIS").
+cis-dil-benchmark-3.3.1:
+  run: false
+  justification: >-
+    No TCP wrappers: nothing on the node reads hosts.allow nor hosts.deny,
+    OpenSSH dropped them in 6.7.
+cis-dil-benchmark-3.3.2:
+  run: false
+  justification: As 3.3.1.
+cis-dil-benchmark-3.3.3:
+  run: false
+  justification: As 3.3.1.
+cis-dil-benchmark-3.3.4:
+  run: false
+  justification: As 3.3.1.
+cis-dil-benchmark-3.3.5:
+  run: false
+  justification: As 3.3.1.
+cis-dil-benchmark-3.5.1.1:
+  run: false
+  justification: >-
+    No host firewall, as fedora-coreos: Cilium filters (host policies). A
+    default deny would block the Kubernetes API, the kubelet and the CNI.
+cis-dil-benchmark-3.5.1.2:
+  run: false
+  justification: As 3.5.1.1.
+cis-dil-benchmark-3.5.1.3:
+  run: false
+  justification: As 3.5.1.1.
+cis-dil-benchmark-3.5.1.4:
+  run: false
+  justification: As 3.5.1.1.
+cis-dil-benchmark-3.5.2.1:
+  run: false
+  justification: As 3.5.1.1.
+cis-dil-benchmark-3.5.2.2:
+  run: false
+  justification: As 3.5.1.1.
+cis-dil-benchmark-3.5.2.3:
+  run: false
+  justification: As 3.5.1.1.
+cis-dil-benchmark-3.5.2.4:
+  run: false
+  justification: As 3.5.1.1.
+cis-dil-benchmark-3.5.3:
+  run: false
+  justification: >-
+    InSpec knows no package on Hadron. Checked by goss: "nftables is
+    installed" (test/system/node.yaml).
+
+# Audit and logging
+
+cis-dil-benchmark-4.1.1.2:
+  run: false
+  justification: >-
+    A full audit disk suspends auditd, as fedora-coreos' nodes: halting
+    would take the node's pods down with it. Its records also reach the
+    journal, which the cluster's log collector ships.
+cis-dil-benchmark-4.1.1.3:
+  run: false
+  justification: >-
+    auditd rotates its logs, as fedora-coreos': keeping them all would fill
+    /var. The journal holds the records too (4.1.1.2).
+cis-dil-benchmark-4.1.2:
+  run: false
+  justification: >-
+    InSpec knows no package nor service on Hadron. Checked by goss: auditd
+    running, "audit rules are locked" (test/system/node.yaml).
+cis-dil-benchmark-4.1.3:
+  run: false
+  justification: As 4.1.2.
+cis-dil-benchmark-4.1.4:
+  run: false
+  justification: >-
+    audit=1 is in Kairos' GRUB config (/etc/cos/bootargs.cfg), not
+    /boot/grub. Checked by goss: test/system/build.yaml.
+cis-dil-benchmark-4.1.5:
+  run: false
+  justification: >-
+    Our rules are CIS Fedora level 2's (etc/audit/rules.d, from
+    fedora-coreos): auid!=unset, syscalls grouped otherwise, no syscall the
+    kernel lacks. The benchmark matches its own text. Checked by goss:
+    "audit rules of every file are loaded" (test/system/node.yaml).
+cis-dil-benchmark-4.1.7:
+  run: false
+  justification: As 4.1.5.
+cis-dil-benchmark-4.1.9:
+  run: false
+  justification: >-
+    Failed logins go to pam_faillock's /var/run/faillock, which our rules
+    watch; there is no faillog nor tallylog to watch.
+cis-dil-benchmark-4.1.10:
+  run: false
+  justification: >-
+    As 4.1.5: our rules watch utmp, wtmp and btmp under the key session.
+cis-dil-benchmark-4.1.11:
+  run: false
+  justification: As 4.1.5.
+cis-dil-benchmark-4.1.12:
+  run: false
+  justification: As 4.1.5.
+cis-dil-benchmark-4.1.13:
+  run: false
+  justification: >-
+    As 4.1.5: 52-privileged.rules, made at build, has a rule for each setuid
+    and setgid program of the image.
+cis-dil-benchmark-4.1.14:
+  run: false
+  justification: As 4.1.5.
+cis-dil-benchmark-4.1.15:
+  run: false
+  justification: As 4.1.5.
+cis-dil-benchmark-4.1.17:
+  run: false
+  justification: >-
+    sudo logs to the journal, not /var/log/sudo.log; our rules watch
+    sudoers and sudoers.d.
+cis-dil-benchmark-4.1.18:
+  run: false
+  justification: >-
+    As 4.1.5: the module tools are kmod's links, watched through
+    /usr/bin/kmod, with the module syscalls.
+cis-dil-benchmark-4.2.1.1:
+  run: false
+  justification: >-
+    No rsyslog: the persistent journal holds the logs, and the cluster's
+    log collector ships them off the node.
+cis-dil-benchmark-4.2.1.2:
+  run: false
+  justification: As 4.2.1.1.
+cis-dil-benchmark-4.2.1.3:
+  run: false
+  justification: As 4.2.1.1.
+cis-dil-benchmark-4.2.1.4:
+  run: false
+  justification: As 4.2.1.1.
+cis-dil-benchmark-4.2.1.5:
+  run: false
+  justification: As 4.2.1.1.
+cis-dil-benchmark-4.2.2.1:
+  run: false
+  justification: As 4.2.1.1, no syslog to forward to.
+
+# cron
+
+cis-dil-benchmark-5.1.1:
+  run: false
+  justification: >-
+    Hadron has neither cron nor at: the nodes' jobs are systemd timers.
+cis-dil-benchmark-5.1.2:
+  run: false
+  justification: As 5.1.1.
+cis-dil-benchmark-5.1.3:
+  run: false
+  justification: As 5.1.1.
+cis-dil-benchmark-5.1.4:
+  run: false
+  justification: As 5.1.1.
+cis-dil-benchmark-5.1.5:
+  run: false
+  justification: As 5.1.1.
+cis-dil-benchmark-5.1.6:
+  run: false
+  justification: As 5.1.1.
+cis-dil-benchmark-5.1.7:
+  run: false
+  justification: As 5.1.1.
+cis-dil-benchmark-5.1.8:
+  run: false
+  justification: As 5.1.1.
+
+# sshd: the benchmark reads sshd_config alone, our settings are in its
+# drop-ins (etc/ssh/sshd_config.d).
+
+cis-dil-benchmark-5.2.4:
+  run: false
+  justification: >-
+    OpenSSH removed Protocol in 7.6: it speaks version 2 only.
+cis-dil-benchmark-5.2.5:
+  run: false
+  justification: >-
+    Set in 00-hardening.conf, a drop-in the benchmark doesn't read. Checked
+    by goss: "sshd's effective settings are ours" (test/system/node.yaml).
+cis-dil-benchmark-5.2.6:
+  run: false
+  justification: As 5.2.5.
+cis-dil-benchmark-5.2.7:
+  run: false
+  justification: As 5.2.5.
+cis-dil-benchmark-5.2.8:
+  run: false
+  justification: As 5.2.5.
+cis-dil-benchmark-5.2.9:
+  run: false
+  justification: As 5.2.5.
+cis-dil-benchmark-5.2.10:
+  run: false
+  justification: As 5.2.5.
+cis-dil-benchmark-5.2.11:
+  run: false
+  justification: As 5.2.5.
+cis-dil-benchmark-5.2.12:
+  run: false
+  justification: As 5.2.5.
+cis-dil-benchmark-5.2.13:
+  run: false
+  justification: As 5.2.5, FIPS-approved ciphers (02-hadron-fips.conf).
+cis-dil-benchmark-5.2.14:
+  run: false
+  justification: As 5.2.5.
+cis-dil-benchmark-5.2.15:
+  run: false
+  justification: As 5.2.13.
+cis-dil-benchmark-5.2.16:
+  run: false
+  justification: >-
+    As 5.2.5. ClientAliveCountMax is 1, not 0: since OpenSSH 8.2, 0 never
+    drops a client; 1 drops a silent one after 600 s. Later CIS versions
+    want 3 or less.
+cis-dil-benchmark-5.2.17:
+  run: false
+  justification: As 5.2.5.
+cis-dil-benchmark-5.2.18:
+  run: false
+  justification: As 5.2.5, AllowUsers rootless.
+cis-dil-benchmark-5.2.19:
+  run: false
+  justification: As 5.2.5, Banner /etc/issue.net.
+cis-dil-benchmark-5.2.21:
+  run: false
+  justification: >-
+    As 5.2.5. rootless may forward locally, for ssh -J through the node
+    (90-allow-proxyjump.conf).
+cis-dil-benchmark-5.2.22:
+  run: false
+  justification: As 5.2.5.
+cis-dil-benchmark-5.2.23:
+  run: false
+  justification: >-
+    MaxSessions 10, CIS Fedora's value (fedora-coreos' benchmark), not 4.
+
+# Accounts: no password logins, rootless' password is locked
+
+cis-dil-benchmark-5.3.1:
+  run: false
+  justification: >-
+    InSpec knows no package on Hadron: no result. No account logs in with
+    a password (sshd keys only); kairos-init's pwquality is kept.
+cis-dil-benchmark-5.4.1.2:
+  run: false
+  justification: >-
+    login.defs applies to accounts useradd makes: none. rootless comes from
+    sysusers, with no password.
+cis-dil-benchmark-5.4.1.4:
+  run: false
+  justification: As 5.4.1.2.
+cis-dil-benchmark-5.4.1.5:
+  run: false
+  justification: >-
+    No result: no account has a password whose change date to check.
+cis-dil-benchmark-5.4.5:
+  run: false
+  justification: >-
+    Set in /etc/profile.d/tmout.sh, which the benchmark doesn't read.
+    Checked by goss: "a login shell has TMOUT, read-only, and umask 027"
+    (test/system/node.yaml).
+
+# Files and users
+
+cis-dil-benchmark-6.1.6:
+  run: false
+  justification: >-
+    /etc/passwd- is /etc/passwd's backup, 0644 as /etc/passwd. Later CIS
+    versions want 0644 or less.
+cis-dil-benchmark-6.2.10:
+  run: false
+  justification: >-
+    No result: no user's home has a dot file the benchmark looks at.
+cis-dil-benchmark-6.2.13:
+  run: false
+  justification: >-
+    No result: no user's home has a .netrc.
