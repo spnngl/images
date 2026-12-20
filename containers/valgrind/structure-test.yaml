@@ -1,0 +1,56 @@
+# Both flavors' tests, on top of containers/structure-test.yaml. The
+# runtime contract is the Containerfile's header; the user, the working
+# folder, the command and the modes of /tmp and of the program files are
+# its checks.
+schemaVersion: 2.0.0
+metadataTest:
+  user: "65532:65532"
+  entrypoint: ["/usr/bin/valgrind"]
+  cmd: []
+  workdir: "/tmp"
+fileExistenceTests:
+  # What the image runs: root's, not writable by the image's user.
+  - name: "valgrind"
+    path: /usr/bin/valgrind
+    shouldExist: true
+    uid: 0
+    gid: 0
+    permissions: "-rwxr-xr-x"
+  - name: "vgdb"
+    path: /usr/bin/vgdb
+    shouldExist: true
+    uid: 0
+    gid: 0
+    permissions: "-rwxr-xr-x"
+  - name: "default.supp"
+    path: /usr/libexec/valgrind/default.supp
+    shouldExist: true
+    uid: 0
+    gid: 0
+    permissions: "-rw-r--r--"
+  # The working folder, which the tools write their output files to,
+  # and Valgrind's $TMPDIR: root's, writable by every user.
+  - name: "/tmp"
+    path: /tmp
+    shouldExist: true
+    uid: 0
+    gid: 0
+    permissions: "dtrwxrwxrwx"
+  # Shell-less (containers/AGENTS.md, "Rules").
+  - name: /bin/sh
+    path: /bin/sh
+    shouldExist: false
+  - name: license
+    path: /usr/share/doc/valgrind/COPYING
+    shouldExist: true
+commandTests:
+  # Both run on this platform: the launcher, and a tool (`none`) on a
+  # static client, vgdb. The build stage tests the flavor's libc
+  # clients.
+  - name: "valgrind --version"
+    command: /usr/bin/valgrind
+    args: ["--version"]
+    expectedOutput: ['^valgrind-\d+\.\d+\.\d+\n$']
+  - name: "valgrind --tool=none vgdb"
+    command: /usr/bin/valgrind
+    args: ["--tool=none", "/usr/bin/vgdb", "--help"]
