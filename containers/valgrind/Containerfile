@@ -1,0 +1,197 @@
+# syntax=docker.io/docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
+# check=skip=InvalidDefaultArgInFrom
+#
+# Valgrind (https://valgrind.org) built from source, every program
+# static, on scratch: a toolbox for other images' debug stages. One
+# build per libc of the clients (the programs run under Valgrind): the
+# preloads and default.supp are built for one libc, and the tags name
+# the flavor (containers/valgrind/AGENTS.md). Helgrind and drd are
+# unusable on musl, upstream too (helgrind asserts `hg_main.c ...
+# Assertion 'found' failed`, drd reports races inside ld-musl; Alpine's
+# package does the same). The glibc flavor runs every tool. 64-bit
+# only. Ships valgrind, vgdb, /usr/libexec/valgrind/ (the tools, the
+# preloads, the suppression files, gdb's and dh_view's support files)
+# and the licenses; left out: the other programs of /usr/bin
+# (valgrind-listener, the scripts in Python, Perl and sh) and the
+# headers.
+#
+# Runtime contract:
+# - Use: `COPY --from=<image>` of /usr/bin/valgrind, /usr/bin/vgdb and
+#   /usr/libexec/valgrind/, at those paths (--prefix=/usr is baked into
+#   the launcher: Valgrind works only installed there), the flavor of
+#   the client's libc.
+# - `docker run`: static clients only (no ld.so in scratch), mounted in.
+#   The preloads load through ld.so, so none is loaded: Memcheck sees
+#   none of a static client's heap, and a static glibc client's string
+#   functions run unreplaced, which it reports as errors (Valgrind's
+#   FAQ.xml). Use --tool=none, cachegrind or callgrind there.
+# - A glibc client's image needs its libc's debug symbols (Debian:
+#   libc6-dbg, at the libc6 version): without them Valgrind exits at
+#   startup. default.supp is for trixie's glibc, a client on another
+#   glibc may need `--suppressions`.
+# - UID/GID 65532, no passwd entry. Working folder /tmp, writable
+#   (`--tmpfs /tmp` with --read-only): callgrind, cachegrind, massif and
+#   dhat write `<tool>.out.<pid>` into the working folder, and Valgrind
+#   fails at startup without a writable $TMPDIR. After `COPY --from`,
+#   the client image's working folder takes them: set `-w` to a writable
+#   one, or `--<tool>-out-file=`. No port. `vgdb` on a client blocked in
+#   a system call attaches with ptrace: --cap-add SYS_PTRACE for that
+#   alone; the image runs with no capability and no-new-privileges.
+
+# Versions come from containers/valgrind/docker-bake.hcl: build with
+# `docker buildx bake` (containers/AGENTS.md).
+
+# glibc or musl, set by Bake: the build stage is built FROM one of the
+# toolchain stages. No default, a build without Bake fails here; the
+# `check=skip` directive is for the linter, which reads the missing
+# default as an invalid base image (InvalidDefaultArgInFrom).
+ARG LIBC
+
+# Debian trixie, the release the glibc clients of this repository's
+# images run on.
+FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS toolchain-glibc
+
+ENV DEBIAN_FRONTEND=noninteractive
+ENV DEBCONF_NOWARNINGS="yes"
+ARG DEBIAN_CODENAME
+ARG DEBIAN_SNAPSHOT_VERSION
+SHELL ["/bin/bash", "-xeuo", "pipefail", "-c"]
+
+# autoconf, automake: upstream's autogen.sh (the checkout lacks the
+# release tarball's generated files). gcc, libc6-dev, make: the build
+# and the smoke test's client. libc6-dbg: the smoke test's glibc clients
+# (containers/valgrind/REFERENCES.md).
+# Not pinned (DL3008): versions follow the snapshot, which Renovate
+# moves. Checks first: outside Bake, or on another Debian release than
+# the build args name, the build fails here.
+# Snapshot: see containers/AGENTS.md. No Valid-Until: snapshot Release
+# files expire.
+# hadolint ignore=DL3008
+RUN <<EORUN
+[ "$(
+    . /etc/os-release
+    echo "${VERSION_CODENAME}"
+)" = "${DEBIAN_CODENAME:?build with docker buildx bake, see containers/AGENTS.md}" ]
+sed -i -E "s#^URIs: http://deb\.debian\.org/(debian(-security)?)\$#URIs: http://snapshot.debian.org/archive/\1/${DEBIAN_SNAPSHOT_VERSION:?build with docker buildx bake, see containers/AGENTS.md}/#" /etc/apt/sources.list.d/debian.sources
+echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99snapshot
+apt-get update
+apt-get install -y --no-install-recommends autoconf automake gcc libc6-dbg libc6-dev make
+rm -rf /var/lib/apt/lists/*
+EORUN
+
+# Alpine, the musl distribution; configure reads the libc from
+# `$CC -dumpmachine` (musl-gcc on Debian reports gnu). Its release
+# branch keeps only each package's newest build: no snapshot
+# (containers/valgrind/REFERENCES.md).
+FROM docker.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS toolchain-musl
+
+# Alpine's gcc differs from upstream's assumptions twice
+# (containers/valgrind/REFERENCES.md):
+# - -no-pie: gcc links every `-static` program as a PIE, but the tools
+#   are static executables at a fixed address; their link fails with
+#   "read-only segment has dynamic relocations".
+# - -U_FORTIFY_SOURCE: build-base's fortify-headers make gcc define it
+#   at -O1 and up; the helgrind and drd preloads include libc headers.
+ENV CFLAGS="-no-pie -U_FORTIFY_SOURCE"
+
+# Alpine's shell, busybox's ash, by its name so that hadolint knows it
+# has pipefail (DL4006).
+SHELL ["/bin/ash", "-xeuo", "pipefail", "-c"]
+
+# build-base: gcc, make, musl's headers. autoconf, automake: autogen.sh.
+# perl: automake's and configure's. linux-headers: the tools'
+# system call numbers. sed: configure needs GNU sed, busybox's fails.
+# bash: the smoke test's interpreter.
+# Not pinned (DL3018): the image digest pins the branch, Renovate moves
+# it, the weekly rebuild picks up fixes.
+# hadolint ignore=DL3018
+RUN apk add --no-cache autoconf automake bash build-base linux-headers perl sed
+
+# A stage, not an image: no tag (DL3006).
+# hadolint ignore=DL3006
+FROM toolchain-${LIBC} AS build
+
+ARG BASE_TAG
+ARG BASE_VERSION
+ARG BASE_CHECKSUM
+# The image's SBOM also lists this stage's packages: the libc linked
+# into the launcher and vgdb, which scanners can't see in the binaries.
+ARG BUILDKIT_SBOM_SCAN_STAGE=true
+# Bash on both libcs: the smoke test is one script.
+SHELL ["/bin/bash", "-xeuo", "pipefail", "-c"]
+
+# --checksum: the tag must resolve to this commit, tags can be moved.
+# No .git: configure.ac holds the version.
+ADD --link \
+    --checksum=${BASE_CHECKSUM} \
+    https://sourceware.org/git/valgrind.git#${BASE_TAG} /src
+
+# Build and test as the image's user, not root: neither the build nor
+# the clients get root, and the source stays root's. WORKDIR creates
+# its folder owned by USER: /out takes the image's files. /build:
+# autogen.sh writes into the source tree, a copy, the user's.
+USER 65532:65532
+WORKDIR /out
+WORKDIR /build
+# --network=none on every step from here: the source is checked out,
+# and nothing else is downloaded (containers/valgrind/REFERENCES.md).
+RUN --network=none : "${BASE_VERSION:?build with docker buildx bake, see containers/AGENTS.md}"; cp -R /src/. .
+
+# Upstream's build from a checkout: autogen.sh, configure, make (README,
+# README_PACKAGERS). Upstream's own flags, plus the toolchain stage's
+# CFLAGS. --prefix=/usr is baked into the launcher. --enable-lto=yes:
+# README_PACKAGERS recommends it. --enable-only64bit: no 32-bit tools on
+# amd64. The tools are static already (Makefile.tool.am); the launcher
+# and vgdb link libc, relinked `-static-pie`: `-static` at configure
+# would reach the preloads' `-shared` link. rm: make relinks only what
+# is missing.
+RUN --network=none <<EORUN
+./autogen.sh
+./configure --prefix=/usr --enable-lto=yes --enable-only64bit
+make -j"$(nproc)"
+rm coregrind/valgrind coregrind/vgdb
+make -C coregrind valgrind vgdb LDFLAGS=-static-pie
+make install DESTDIR="${PWD}/dest"
+EORUN
+
+# What ships: the two programs (stripped: the launchers need no
+# symbols), libexec/valgrind as installed (README_PACKAGERS: strip
+# nothing there; its static libraries are for building tools), and the
+# licenses. /tmp: Valgrind writes there.
+RUN --network=none <<EORUN
+mkdir -p /out/usr/bin /out/usr/share/doc/valgrind /out/tmp
+chmod 1777 /out/tmp
+install -s -m 0755 dest/usr/bin/valgrind dest/usr/bin/vgdb /out/usr/bin/
+cp -R dest/usr/libexec /out/usr/
+find /out/usr/libexec -name '*.a' -delete
+cp COPYING AUTHORS /out/usr/share/doc/valgrind/
+EORUN
+
+# Smoke test, here because the final image has no shell to run it. In
+# each flavor's build stage: the clients are its libc's. bash, so that
+# the script needs no exec bit.
+RUN --network=none \
+    --mount=type=bind,source=smoke-test,target=/smoke-test \
+    bash /smoke-test/smoke-test.sh /out
+
+FROM scratch
+ARG BASE_VERSION
+
+# source: links the ghcr.io package to this repository.
+# hadolint ignore=DL3050
+LABEL org.opencontainers.image.title="Valgrind" \
+    org.opencontainers.image.version="${BASE_VERSION}" \
+    org.opencontainers.image.licenses="GPL-2.0-or-later" \
+    org.opencontainers.image.source="https://github.com/spnngl/images"
+
+# Root's, not the build user's, so that the user can't replace them.
+# /tmp, mode 1777 as in the build stage (COPY keeps it).
+COPY --link --from=build --chown=0:0 /out/ /
+
+# Numeric, so runAsNonRoot can check it. /tmp, the working folder: the
+# tools' output files land there (the header).
+USER 65532:65532
+WORKDIR /tmp
+
+# The client is the user's: no CMD.
+ENTRYPOINT ["/usr/bin/valgrind"]
