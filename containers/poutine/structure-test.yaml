@@ -1,0 +1,9 @@
+# The shipped image's own tests, after containers/structure-test.yaml
+# (.github/actions/bake-test/test.sh).
+schemaVersion: 2.0.0
+commandTests:
+  # The binary runs on this platform (the build stage tested it).
+  # `version` is a subcommand: poutine has no --version flag.
+  - name: "poutine version"
+    command: /usr/bin/poutine
+    args: ["version"]
