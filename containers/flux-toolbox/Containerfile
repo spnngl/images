@@ -1,21 +1,22 @@
 # syntax=docker.io/docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 
 # A Flux toolbox: flux (with its schema plugin), flux-operator, dyff,
-# flate, kustomize, kubectl, helm, sops, kyverno, cog (cocogitto) and
+# flate, poutine, kustomize, kubectl, helm, sops, kyverno, cog (cocogitto) and
 # nushell (with its plugins) on this repository's git image, so with git,
 # ssh and busybox's shell. For CI jobs and Kubernetes jobs that render,
 # validate, diff or apply what Flux deploys, check its policies and
-# commit messages, and scripts that bootstrap it. flux, flux-schema,
+# commit messages, scan its pipelines, and scripts that bootstrap it. flux, flux-schema,
 # flux-operator, kustomize, kyverno and nushell are upstream's release
 # binaries, from GitHub releases, each checked against its release's
 # checksum file; sops is built from its tag with the current Go (its
 # release binary's Go has a critical fixed vulnerability); cocogitto is
 # built from its tag with Rust on musl (its release has no checksum
 # file, and its aarch64 Linux build is glibc's, dynamic); kubectl, helm,
-# dyff and flate come from this repository's kubectl, kustomize, dyff
-# and flate images (kubectl and helm have no GitHub release binary to
-# pin; dyff and flate are built from their tags there, their releases
-# having no checksum file Bake could pin). Every program is static: the git
+# dyff, flate and poutine come from this repository's kubectl, kustomize,
+# dyff, flate and poutine images (kubectl and helm have no GitHub release
+# binary to pin; dyff, flate and poutine are built from their tags there:
+# one build of each tool in the repository, and dyff's and flate's
+# releases have no checksum file Bake could pin). Every program is static: the git
 # image has no C library. A shell, against containers/AGENTS.md's rule:
 # it is the image's purpose (containers/flux-toolbox/REFERENCES.md).
 #
@@ -24,7 +25,10 @@
 # default; a command as arguments (`docker run <image> flux build ...`).
 # Credentials from the runtime: a kubeconfig mounted read-only and named
 # by KUBECONFIG, or in a pod its service account; git's as the git
-# image's header says; sops' keys too (SOPS_AGE_KEY, SOPS_AGE_KEY_FILE).
+# image's header says; sops' keys too (SOPS_AGE_KEY, SOPS_AGE_KEY_FILE);
+# poutine's, for a remote scan: GH_TOKEN or GL_TOKEN. poutine's version
+# check is off (POUTINE_DISABLE_VERSION_CHECK=1: no call to its server, no
+# file under HOME); with --fail-on-violation it exits 10 on a finding.
 # No port. With --read-only, mount a tmpfs on /tmp (HOME: kubectl's,
 # helm's and nushell's caches and configuration; flate's cache is in
 # memory unless given --cache-dir or FLATE_CACHE_DIR). Runs with no
@@ -39,7 +43,7 @@
 
 # Versions come from containers/flux-toolbox/docker-bake.hcl: build with
 # `docker buildx bake` (containers/AGENTS.md); git's, kubectl's, helm's,
-# dyff's and flate's are these FROM lines, their images' tags (helm's:
+# dyff's, flate's and poutine's are these FROM lines, their images' tags (helm's:
 # the kustomize image's Helm, its HELM_VERSION). Go's too: the golang tag and digest of
 # containers/kustomize, so that Renovate moves both together; Rust's, the
 # rust tag and digest of the other Rust images (containers/garage).
@@ -48,6 +52,7 @@ FROM ghcr.io/spnngl/images/kubectl:1.37.3@sha256:5a8cdf046c8666ec4498caac814e23a
 FROM ghcr.io/spnngl/images/kustomize:5.8.3@sha256:06d10070c11d5cde66e5bad5765959169a5a4858e460768cbb38d4f90c055adc AS helm
 FROM ghcr.io/spnngl/images/dyff:1.12.0@sha256:524b379809374f92fe41b29fb30879791607e212e96106f2f04bb9fce412c24a AS dyff
 FROM ghcr.io/spnngl/images/flate:0.8.2@sha256:6db1377f5b763d282e0e2c4f08131b47f01136f58bbe376ad7b1c172da5347b5 AS flate
+FROM ghcr.io/spnngl/images/poutine:1.1.7@sha256:d3e4e88559acd834f084c250add669e1be690d05ff87d2ff139e376b997a5c94 AS poutine
 
 # sops, as tagged (its Go modules too, no update), built with this Go
 # rather than taken from its release, whose binary ships the Go it was
@@ -306,13 +311,15 @@ COPY --link --from=kubectl /usr/share/doc/kubectl/ /out/usr/share/doc/kubectl/
 # tag, static): tested below with the others.
 COPY --link --from=helm /usr/bin/helm /out/usr/bin/
 COPY --link --from=helm /usr/share/doc/helm/ /out/usr/share/doc/helm/
-# dyff, flate and their licenses, from this repository's dyff and flate
-# images (built there from their tags, static): tested below with the
-# others.
+# dyff, flate, poutine and their licenses, from this repository's dyff,
+# flate and poutine images (built there from their tags, static): tested
+# below with the others.
 COPY --link --from=dyff /usr/bin/dyff /out/usr/bin/
 COPY --link --from=dyff /usr/share/doc/dyff/ /out/usr/share/doc/dyff/
 COPY --link --from=flate /usr/bin/flate /out/usr/bin/
 COPY --link --from=flate /usr/share/doc/flate/ /out/usr/share/doc/flate/
+COPY --link --from=poutine /usr/bin/poutine /out/usr/bin/
+COPY --link --from=poutine /usr/share/doc/poutine/ /out/usr/share/doc/poutine/
 # sops and its license, built above. age-keygen outside /out, the smoke
 # test's alone; not in /tmp, which a --link COPY would recreate root's,
 # 0755.
@@ -332,16 +339,19 @@ COPY --link --from=rust /src/cocogitto/LICENSE /out/usr/share/doc/cocogitto/
 # (kyverno), a commit message accepted and one refused (cog), a chart
 # rendered (helm), a file encrypted and decrypted (sops), a
 # kustomization built and compared byte for byte, two YAML files diffed
-# and the exit-code contract checked (dyff), a Flux
+# and the exit-code contract checked (dyff), two workflows scanned, one
+# flagged with exit 10 and one clean (poutine), a Flux
 # repository rendered from its own commit (flate: a Kustomization's
 # substitution, a HelmRelease's chart), each nushell plugin loaded at nu's
 # version and used. helm's version is the kustomize
-# image's: its major checked, Helm 4; dyff's and flate's are their
-# images', pinned by the FROM digests: run bare, as kubectl.
-# Automerged updates rely on it.
+# image's: its major checked, Helm 4; dyff's, flate's and poutine's are
+# their images', pinned by the FROM digests: run bare, as kubectl.
+# POUTINE_DISABLE_VERSION_CHECK: this stage has the network, and poutine
+# would call its server and write under HOME (/tmp). Automerged updates
+# rely on it.
 WORKDIR /tmp/smoke
 RUN <<EORUN
-export PATH="/out/usr/bin:${PATH}" FLUXCD_PLUGINS=/out/usr/libexec/flux/plugins
+export PATH="/out/usr/bin:${PATH}" FLUXCD_PLUGINS=/out/usr/libexec/flux/plugins POUTINE_DISABLE_VERSION_CHECK=1
 git --version
 flux version --client | grep -Fx "flux: v${BASE_VERSION}"
 flux schema version | grep -Fx "${FLUX_SCHEMA_VERSION}"
@@ -353,6 +363,7 @@ helm version --template '{{ .Version }}' | grep -Ex 'v4\.[0-9]+\.[0-9]+'
 sops --version --disable-version-check | grep -Fx "sops ${SOPS_VERSION}"
 dyff version
 flate --version
+poutine version
 kyverno version | grep -Fx "Version: v${KYVERNO_VERSION}"
 cog --version | grep -Fx "cog ${COCOGITTO_VERSION}"
 
@@ -479,6 +490,40 @@ dyff between --omit-header --set-exit-code a.yaml b.yaml > dyff.txt || rc=$?
 grep -F 'value change' dyff.txt
 dyff between --omit-header --set-exit-code a.yaml a.yaml
 
+# Two workflows, scanned by path (this folder has no .poutine.yml): a
+# pull_request_target one that checks out the pull request's head, then
+# runs npm install, is flagged and exits 10 with --fail-on-violation; a
+# clean one exits 0. Without allow-unsafe-pr-checkout, poutine assumes
+# actions/checkout's own guard refuses the fork's code and stays silent.
+# The report names every rule under "rules": the finding's own "rule_id"
+# is what is checked.
+mkdir -p poutine-vulnerable/.github/workflows poutine-clean/.github/workflows
+cat > poutine-vulnerable/.github/workflows/ci.yml <<'EOF'
+on: pull_request_target
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          allow-unsafe-pr-checkout: true
+      - run: npm install
+EOF
+cat > poutine-clean/.github/workflows/ci.yml <<'EOF'
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo ok
+EOF
+rc=0
+poutine analyze_local --format json --fail-on-violation --quiet poutine-vulnerable > poutine.json || rc=$?
+[ "${rc}" = 10 ]
+grep -F '"rule_id":"untrusted_checkout_exec"' poutine.json
+poutine analyze_local --format json --fail-on-violation --quiet poutine-clean > /dev/null
+
 # A Flux repository: flate reads a GitRepository whose URL is the
 # checkout's remote from its committed files, not from the network.
 git init -q -b main flate
@@ -585,6 +630,10 @@ COPY --link --from=build --chown=0:0 /out/ /
 # flux finds its plugins here, not under HOME (~/.fluxcd/plugins): HOME
 # is /tmp, a tmpfs or empty at runtime.
 ENV FLUXCD_PLUGINS=/usr/libexec/flux/plugins
+
+# No call to poutine's server at every command, and no instance id
+# written under HOME (/tmp): the FROM digest of its image is the version.
+ENV POUTINE_DISABLE_VERSION_CHECK=1
 
 # Numeric, so runAsNonRoot can check it (the git image's already).
 USER 65532:65532

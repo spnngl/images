@@ -24,6 +24,11 @@
   `/usr/share/doc/flate/LICENSE` (`github.com/home-operations/flate` at
   its pinned tag, built there); its `README.md` (local GitRepository
   source, `--cache-dir`/`FLATE_CACHE_DIR`, in memory without)
+- poutine: `containers/poutine`'s image, `/usr/bin/poutine` and
+  `/usr/share/doc/poutine/LICENSE` (`github.com/boostsecurityio/poutine`
+  at its pinned tag, built there); `--fail-on-violation`: exit 10 on a
+  finding; `POUTINE_DISABLE_VERSION_CHECK`; `GH_TOKEN`/`GL_TOKEN` for a
+  remote scan
 - kustomize: `github.com/kubernetes-sigs/kustomize`, release
   `kustomize/v<KUSTOMIZE_VERSION>`: `checksums.txt`,
   `kustomize_v<version>_linux_<arch>.tar.gz`, `LICENSE` (at the tag)
@@ -80,16 +85,18 @@
   the same `golang` image (tag and digest), so that Renovate updates
   both at once. Renovate's `github-tags` datasource pins the tag's
   commit, `ADD --checksum` checks it.
-- **dyff and flate from their images:** `containers/dyff` and
-  `containers/flate` already build both from their tags (neither
-  release has a checksum file Bake could pin for every platform:
-  flate splits its checksums, one `.sha256` per archive — each image's
-  `REFERENCES.md`), smoke-test them and automerge their releases;
-  the `FROM` digests pin them here, as helm's does, and
-  `renovate.json5`'s rule automerges their minor and patch bumps.
-  Building them again here would be a second copy of the same decision.
-  Their versions are the images' tags: the smoke test runs them bare
-  (`dyff version`, `flate --version`), as kubectl's.
+- **dyff, flate and poutine from their images:** `containers/dyff`,
+  `containers/flate` and `containers/poutine` already build them from
+  their tags (dyff's and flate's releases have no checksum file Bake
+  could pin for every platform: flate splits its checksums, one
+  `.sha256` per archive — each image's `REFERENCES.md`; poutine's has
+  `checksums.txt`, but one build of each tool in the repository wins),
+  smoke-test them and automerge their releases; the `FROM` digests pin
+  them here, as helm's does, and `renovate.json5`'s rule automerges
+  their minor and patch bumps. Building them again here would be a
+  second copy of the same decision. Their versions are the images'
+  tags: the smoke test runs them bare (`dyff version`,
+  `flate --version`, `poutine version`), as kubectl's.
 - **kyverno from its release:** static (Go's, `CGO_ENABLED=0`), checked
   against `checksums.txt` like flux's. Its archives name amd64
   `x86_64`. `kyverno apply` with `--crd-paths` evaluates a
@@ -118,6 +125,17 @@
   files (`README.md`, "What flate renders"); its Kustomization
   substitutes a variable and its HelmRelease renders a chart from that
   source. Nothing is fetched: `example.com` serves no repository.
+- **poutine's smoke test, offline:** two workflows scanned by path
+  (`analyze_local`; the folder has no `.poutine.yml`): a
+  `pull_request_target` one checking out the pull request's head
+  (`allow-unsafe-pr-checkout`, else poutine assumes the action's own
+  guard) then running `npm install` exits 10 with `--fail-on-violation`
+  and reports `untrusted_checkout_exec`; a clean one exits 0. The JSON
+  report names every rule under `"rules"`: the finding's `"rule_id"` is
+  what is checked.
+- **`POUTINE_DISABLE_VERSION_CHECK=1`:** without it poutine calls its
+  server at every command and writes an instance id under `HOME`
+  (`/tmp`), state a runtime may not keep. As in `containers/poutine`.
 - **dyff's smoke test:** one change between two YAML files:
   `--set-exit-code` exits 1 on the difference, 0 on none (what CI
   relies on), and the report names the value change.
@@ -178,7 +196,7 @@
 - **Automerge:** the smoke test runs each program at its version and
   does real, offline work with each.
 - **Licenses:** flux `Apache-2.0`, flux-schema `Apache-2.0`,
-  flux-operator `AGPL-3.0-only`, dyff `MIT`, flate `AGPL-3.0-only` (its
+  flux-operator `AGPL-3.0-only`, dyff `MIT`, poutine `Apache-2.0`, flate `AGPL-3.0-only` (its
   `LICENSE`,
   version 3, with no "or later" notice), kustomize `Apache-2.0`, helm
   `Apache-2.0`, sops `MPL-2.0`, kyverno `Apache-2.0`, cocogitto `MIT`,
