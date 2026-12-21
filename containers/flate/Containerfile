@@ -1,0 +1,169 @@
+# syntax=docker.io/docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
+#
+# flate (a local validator and renderer for Flux GitOps repositories)
+# from home-operations/flate, built from source as upstream's release
+# does, on scratch. Upstream's own image is distroless static:nonroot,
+# built from an unpinned checkout, with no license file and a commit
+# stamped into --version; this one pins the tag's commit and ships the
+# license. See containers/flate/REFERENCES.md.
+#
+# Runtime contract: UID/GID 65532 (no passwd entry). A one-shot CLI: it
+# validates (`test`) or renders (`build`) the Flux repository named by
+# -p (mount it read-only) and exits; no port, no state: the cache stays
+# in memory unless --cache-dir or FLATE_CACHE_DIR names a writable
+# mount. Outbound HTTPS only for remote sources (git, Helm
+# repositories, OCI registries, S3 buckets, all fetched in-process).
+# Runs with --read-only, no capability and no-new-privileges.
+# https://github.com/home-operations/flate
+
+# Versions come from containers/flate/docker-bake.hcl: build with
+# `docker buildx bake` (containers/AGENTS.md).
+# Debian trixie: its ca-certificates is the CA bundle copied below. The
+# golang tag and digest are containers/kustomize's, so that Renovate
+# moves both together.
+FROM docker.io/library/golang:1.27-trixie@sha256:430985542100b871e108ccc00e8dcc5eef08ca14ee5825e98ebf563d8ffec4ee AS build
+
+ARG BASE_VERSION
+ARG BASE_CHECKSUM
+ARG DEBIAN_CODENAME
+# HOME for the build user below (no passwd entry): go reads its own, and
+# root's (/root) is closed to it. Before SHELL: hadolint (2.15.1) checks
+# the RUNs after an ENV or ARG as /bin/sh, whatever SHELL says.
+ENV HOME=/tmp
+SHELL ["/bin/bash", "-xeuo", "pipefail", "-c"]
+WORKDIR /src
+
+# Checks first: outside Bake, or on another Debian release than the tag
+# names, the build fails here.
+RUN --network=none <<EORUN
+: "${BASE_VERSION:?build with docker buildx bake, see containers/AGENTS.md}"
+[ "$(. /etc/os-release; echo "${VERSION_CODENAME}")" = "${DEBIAN_CODENAME:?build with docker buildx bake, see containers/AGENTS.md}" ]
+EORUN
+
+# --checksum: the tag must resolve to this commit. No --keep-git-dir:
+# the build reads nothing from git, the version is set below.
+ADD --link \
+    --checksum=${BASE_CHECKSUM} \
+    https://github.com/home-operations/flate.git#v${BASE_VERSION} /src
+
+# Build and test as the image's user, not root, as containers/grype does.
+# WORKDIR creates its folder owned by USER: /out takes the build output.
+USER 65532:65532
+WORKDIR /out
+WORKDIR /src
+
+# Upstream's release build (.goreleaser.yaml): CGO_ENABLED=0, -trimpath,
+# `-s -w`, the version set as goreleaser sets it (-X main.version).
+# main.commit stays unstamped: `flate --version` then prints the bare
+# version (cmd/flate/main.go, versionString). Caches: containers/grype's
+# ids, the same user.
+RUN --mount=type=cache,id=go-mod-65532,uid=65532,gid=65532,target=/go/pkg/mod \
+    --mount=type=cache,id=go-build-65532,uid=65532,gid=65532,target=/tmp/.cache/go-build \
+    CGO_ENABLED=0 go build -trimpath -mod=readonly \
+    -ldflags "-s -w -X main.version=${BASE_VERSION}" \
+    -o /out/flate ./cmd/flate
+
+# Smoke test, here because scratch has no shell to run it, and because
+# flate releases and golang bumps are automerged on it: the version,
+# then a Flux repository rendered from its own commit,
+# containers/flux-toolbox's fixture. Offline (--network=none): flate
+# reads a GitRepository whose URL is the checkout's remote from the
+# committed files, not from the network (upstream's README, "What flate
+# renders"); its Kustomization substitutes a variable and its
+# HelmRelease renders a local chart. `flate test` checks the
+# repository, `flate build` prints its manifests. Temp files removed.
+WORKDIR /tmp/smoke
+RUN --network=none <<EORUN
+/out/flate --version | grep -Fx "flate version ${BASE_VERSION}"
+git init -q -b main repo
+git -C repo remote add origin https://example.com/smoke.git
+mkdir -p repo/cluster repo/apps repo/chart/templates
+cat > repo/cluster/flux.yaml <<EOF
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: flux-system
+  namespace: flux-system
+spec:
+  interval: 1h
+  url: https://example.com/smoke.git
+  ref:
+    branch: main
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: apps
+  namespace: flux-system
+spec:
+  interval: 1h
+  path: ./apps
+  prune: true
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+  postBuild:
+    substitute:
+      VALUE: substituted
+EOF
+# Quoted: ${VALUE} is for flate to substitute.
+cat > repo/apps/configmap.yaml <<'EOF'
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: smoke
+  namespace: default
+data:
+  key: ${VALUE}
+EOF
+cat > repo/apps/helmrelease.yaml <<EOF
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: app
+  namespace: default
+spec:
+  interval: 1h
+  chart:
+    spec:
+      chart: ./chart
+      sourceRef:
+        kind: GitRepository
+        name: flux-system
+        namespace: flux-system
+  values:
+    key: value
+EOF
+printf 'apiVersion: v2\nname: smoke\nversion: 0.1.0\n' > repo/chart/Chart.yaml
+printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: {{ .Release.Name }}\ndata:\n  key: {{ .Values.key }}\n' > repo/chart/templates/configmap.yaml
+git -C repo add .
+git -C repo -c user.name=smoke -c user.email=smoke@example.invalid commit -q -m smoke
+/out/flate test -p repo/cluster --no-progress
+/out/flate build -p repo/cluster > flate.yaml
+grep -Fx '  key: substituted' flate.yaml
+grep -Fx '  key: value' flate.yaml
+rm -r /tmp/smoke
+EORUN
+
+# The binary, the CA bundle for remote sources fetched over HTTPS, and
+# the license.
+FROM scratch
+ARG BASE_VERSION
+
+# source: links the ghcr.io package to this repository.
+# hadolint ignore=DL3050
+LABEL org.opencontainers.image.version="${BASE_VERSION}" \
+    org.opencontainers.image.licenses="AGPL-3.0-only" \
+    org.opencontainers.image.source="https://github.com/spnngl/images"
+
+COPY --link --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
+COPY --link --from=build /src/LICENSE /usr/share/doc/flate/
+# Owned by root, not by the build's user: flate can't rewrite its binary.
+COPY --link --from=build --chown=0:0 /out/flate /usr/bin/
+
+# Numeric, so runAsNonRoot can check it.
+USER 65532:65532
+
+# Arguments are flate's (`docker run <image> build -p <path>`): without
+# any it prints its help, there is no useful default CMD.
+ENTRYPOINT ["/usr/bin/flate"]
