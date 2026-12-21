@@ -22,15 +22,15 @@ target "flux-toolbox" {
     debian = ["13"]
     base = [
       # renovate: datasource=github-release-attachments depName=fluxcd/flux2 depType=automerge
-      { version = "v2.10.1", checksum = "f7c5d1887d6e589b2bcc193bc823ff2a6413999ee8014caab608f4c3a4bdd20d" },
+      { version = "v2.10.2", checksum = "d5e23efba718b1e91a7ad80543c9683ac1955208cf86f91e0e829be7d7df0298" },
     ]
     flux_operator = [
       # renovate: datasource=github-release-attachments depName=controlplaneio-fluxcd/flux-operator depType=automerge
-      { version = "v0.64.0", checksum = "77b16d9a457fdb59a83efc068c20ac15604faa1005b73f662a5a4fb7c29ae7dd" },
+      { version = "v0.65.0", checksum = "db4be1316c4c9801b73c993c720e2b84956a43393c249444524a0123fef4e86c" },
     ]
     flux_schema = [
       # renovate: datasource=github-release-attachments depName=fluxcd/flux-schema depType=automerge
-      { version = "v0.18.0", checksum = "d802ace4fd8ed45d758d46d28f8c75b540036bedc71a77481805725a2ce52ae6" },
+      { version = "v0.18.1", checksum = "a432b0ae59ce1cf203c24efc9fa5ad743ea9d910136de35ec5e50a3bdf424b0f" },
     ]
     kyverno = [
       # renovate: datasource=github-release-attachments depName=kyverno/kyverno depType=automerge
@@ -44,7 +44,7 @@ target "flux-toolbox" {
     ]
     nushell = [
       # renovate: datasource=github-release-attachments depName=nushell/nushell depType=automerge
-      { version = "0.117.0", checksum = "b7261d7a734d4382f43389f7d35a2578883e51f0bb6bb462a1091aa75d39b839" },
+      { version = "0.118.0", checksum = "e5003ed22f5c4491b9a732e12d401b3d533044727ce5615d3d44f8a457bc3316" },
     ]
     # sops and cocogitto: built from their tags, not release
     # binaries, each the version and its commit, as containers/kustomize's,
