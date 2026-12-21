@@ -1,13 +1,14 @@
 # flux-toolbox: what to fetch and with which versions (containers/AGENTS.md).
 # Tags name flux's version alone: another tool's update rebuilds the same
-# tag. git, busybox, kubectl and helm come from this repository's images,
-# the Containerfile's FROM lines (Renovate's dockerfile manager).
+# tag. git, busybox, kubectl, helm, dyff and flate come from this
+# repository's images, the Containerfile's FROM lines (Renovate's
+# dockerfile manager).
 # Debian: cocogitto's build stage, on rust's image, installs Debian
 # packages from the snapshot; the other binaries are upstream's static
-# release builds, on the git image, or sops and flate, static, built on
+# release builds, on the git image, or sops, static, built on
 # golang's image, which installs none.
 #
-# Each entry but sops', flate's and cocogitto's is a GitHub release tag,
+# Each entry but sops' and cocogitto's is a GitHub release tag,
 # as Renovate's github-release-attachments datasource looks it up
 # (releases/tags/<tag>), and the sha256 of the release's checksum file,
 # which it rewrites with the version
@@ -45,7 +46,7 @@ target "flux-toolbox" {
       # renovate: datasource=github-release-attachments depName=nushell/nushell depType=automerge
       { version = "0.117.0", checksum = "b7261d7a734d4382f43389f7d35a2578883e51f0bb6bb462a1091aa75d39b839" },
     ]
-    # sops, flate and cocogitto: built from their tags, not release
+    # sops and cocogitto: built from their tags, not release
     # binaries, each the version and its commit, as containers/kustomize's,
     # checked by ADD --checksum. cocogitto's tags: <version> are its
     # releases, cocogitto-<version> and cocogitto-dependency-resolver-*
@@ -53,10 +54,6 @@ target "flux-toolbox" {
     cocogitto = [
       # renovate: datasource=github-tags depName=cocogitto/cocogitto extractVersion=^(?<version>\d+\.\d+\.\d+)$ depType=automerge
       { version = "7.0.0", checksum = "055a9fa8db8ac8ce50074d50162b48b92e9d0c47" },
-    ]
-    flate = [
-      # renovate: datasource=github-tags depName=home-operations/flate extractVersion=^v(?<version>\d+\.\d+\.\d+)$ depType=automerge
-      { version = "0.8.2", checksum = "618e44b5785f81a16f64217f0323f0934d638580" },
     ]
     sops = [
       # renovate: datasource=github-tags depName=getsops/sops extractVersion=^v(?<version>\d+\.\d+\.\d+)$ depType=automerge
@@ -68,8 +65,6 @@ target "flux-toolbox" {
     BASE_CHECKSUM          = base.checksum
     COCOGITTO_VERSION      = cocogitto.version
     COCOGITTO_CHECKSUM     = cocogitto.checksum
-    FLATE_VERSION          = flate.version
-    FLATE_CHECKSUM         = flate.checksum
     FLUX_OPERATOR_VERSION  = trimprefix(flux_operator.version, "v")
     FLUX_OPERATOR_CHECKSUM = flux_operator.checksum
     FLUX_SCHEMA_VERSION    = trimprefix(flux_schema.version, "v")

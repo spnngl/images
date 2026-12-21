@@ -296,6 +296,12 @@
             "automerge": true
         },
         {
+            "description": "flux-toolbox's dyff and flate (its FROM lines): their releases automerge into containers/dyff and containers/flate, and the version bumps automerge here too once the build passes — its smoke test diffs and renders with them, the coverage the tools' own bake entries have. Majors by hand, as those images'. Digest-only updates stay with the Saturday group above.",
+            "matchDepNames": ["ghcr.io/spnngl/images/dyff", "ghcr.io/spnngl/images/flate"],
+            "matchUpdateTypes": ["minor", "patch"],
+            "automerge": true
+        },
+        {
             "description": "CrowdSec's hub, pinned to a commit of its master branch (containers/crowdsec): several commits a day, so weekly with the snapshot above, automerged once the spec's tests (hub items installed offline) pass.",
             "matchDepNames": ["crowdsecurity/hub"],
             "groupName": "Debian snapshot and base digests",

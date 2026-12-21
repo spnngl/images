@@ -1,20 +1,21 @@
 # syntax=docker.io/docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 
-# A Flux toolbox: flux (with its schema plugin), flux-operator, flate,
-# kustomize, kubectl, helm, sops, kyverno, cog (cocogitto) and nushell
-# (with its plugins) on this repository's git image, so with git, ssh and
-# busybox's shell. For CI jobs and Kubernetes jobs that render, validate,
-# diff or apply what Flux deploys, check its policies and commit
-# messages, and scripts that bootstrap it. flux, flux-schema,
+# A Flux toolbox: flux (with its schema plugin), flux-operator, dyff,
+# flate, kustomize, kubectl, helm, sops, kyverno, cog (cocogitto) and
+# nushell (with its plugins) on this repository's git image, so with git,
+# ssh and busybox's shell. For CI jobs and Kubernetes jobs that render,
+# validate, diff or apply what Flux deploys, check its policies and
+# commit messages, and scripts that bootstrap it. flux, flux-schema,
 # flux-operator, kustomize, kyverno and nushell are upstream's release
 # binaries, from GitHub releases, each checked against its release's
 # checksum file; sops is built from its tag with the current Go (its
-# release binary's Go has a critical fixed vulnerability), flate too (its
-# release has no checksum file for all platforms); cocogitto is built
-# from its tag with Rust on musl (its release has no checksum file, and
-# its aarch64 Linux build is glibc's, dynamic); kubectl and helm come
-# from this repository's kubectl and kustomize images (neither project
-# publishes a GitHub release binary). Every program is static: the git
+# release binary's Go has a critical fixed vulnerability); cocogitto is
+# built from its tag with Rust on musl (its release has no checksum
+# file, and its aarch64 Linux build is glibc's, dynamic); kubectl, helm,
+# dyff and flate come from this repository's kubectl, kustomize, dyff
+# and flate images (kubectl and helm have no GitHub release binary to
+# pin; dyff and flate are built from their tags there, their releases
+# having no checksum file Bake could pin). Every program is static: the git
 # image has no C library. A shell, against containers/AGENTS.md's rule:
 # it is the image's purpose (containers/flux-toolbox/REFERENCES.md).
 #
@@ -37,14 +38,16 @@
 # --disable-version-check (or SOPS_DISABLE_VERSION_CHECK=true).
 
 # Versions come from containers/flux-toolbox/docker-bake.hcl: build with
-# `docker buildx bake` (containers/AGENTS.md); git's, kubectl's and helm's
-# are these FROM lines, their images' tags (helm's: the kustomize image's
-# Helm, its HELM_VERSION). Go's too: the golang tag and digest of
+# `docker buildx bake` (containers/AGENTS.md); git's, kubectl's, helm's,
+# dyff's and flate's are these FROM lines, their images' tags (helm's:
+# the kustomize image's Helm, its HELM_VERSION). Go's too: the golang tag and digest of
 # containers/kustomize, so that Renovate moves both together; Rust's, the
 # rust tag and digest of the other Rust images (containers/garage).
 FROM ghcr.io/spnngl/images/git:2.56.1@sha256:c757936acda56ac980d3af6aeeaa85fd0e4abee7c785bc652562bfd4f62df3e3 AS base
 FROM ghcr.io/spnngl/images/kubectl:1.37.3@sha256:5a8cdf046c8666ec4498caac814e23ab1be4efaa477ed10ae908d823bd8e2bb8 AS kubectl
 FROM ghcr.io/spnngl/images/kustomize:5.8.3@sha256:06d10070c11d5cde66e5bad5765959169a5a4858e460768cbb38d4f90c055adc AS helm
+FROM ghcr.io/spnngl/images/dyff:1.12.0@sha256:524b379809374f92fe41b29fb30879791607e212e96106f2f04bb9fce412c24a AS dyff
+FROM ghcr.io/spnngl/images/flate:0.8.2@sha256:6db1377f5b763d282e0e2c4f08131b47f01136f58bbe376ad7b1c172da5347b5 AS flate
 
 # sops, as tagged (its Go modules too, no update), built with this Go
 # rather than taken from its release, whose binary ships the Go it was
@@ -53,14 +56,10 @@ FROM ghcr.io/spnngl/images/kustomize:5.8.3@sha256:06d10070c11d5cde66e5bad5765959
 # (.goreleaser.yaml, binary-linux): CGO_ENABLED=0, -trimpath,
 # -mod=readonly, the version by -X. age-keygen too, for the smoke test
 # alone (sops makes no age key): from sops' own module graph, the age it
-# vendors; not shipped. flate the same way, as its release
-# (.goreleaser.yaml): its release has a checksum file per archive, not
-# one for every platform that Bake could pin. All tested in the build
-# stage below, with the others.
+# vendors; not shipped. Both tested in the build stage below, with the
+# others.
 FROM docker.io/library/golang:1.27-trixie@sha256:430985542100b871e108ccc00e8dcc5eef08ca14ee5825e98ebf563d8ffec4ee AS go
 
-ARG FLATE_VERSION
-ARG FLATE_CHECKSUM
 ARG SOPS_VERSION
 ARG SOPS_CHECKSUM
 # HOME for the build user below (no passwd entry): go reads it, and
@@ -71,7 +70,6 @@ SHELL ["/bin/bash", "-xeuo", "pipefail", "-c"]
 
 # Checks first: outside Bake, the build fails here.
 RUN <<EORUN
-: "${FLATE_VERSION:?build with docker buildx bake, see containers/AGENTS.md}"
 : "${SOPS_VERSION:?build with docker buildx bake, see containers/AGENTS.md}"
 EORUN
 
@@ -80,9 +78,6 @@ EORUN
 ADD --link \
     --checksum=${SOPS_CHECKSUM} \
     https://github.com/getsops/sops.git#v${SOPS_VERSION} /src/sops
-ADD --link \
-    --checksum=${FLATE_CHECKSUM} \
-    https://github.com/home-operations/flate.git#v${FLATE_VERSION} /src/flate
 
 # Build as the image's user, not root, the sources staying root's.
 # WORKDIR creates its folder owned by USER: /out takes the binaries.
@@ -98,10 +93,7 @@ CGO_ENABLED=0 go -C /src/sops build -trimpath -mod=readonly -o /out/sops -ldflag
     ./cmd/sops
 CGO_ENABLED=0 go -C /src/sops build -trimpath -mod=readonly -o /out/age-keygen \
     filippo.io/age/cmd/age-keygen
-CGO_ENABLED=0 go -C /src/flate build -trimpath -mod=readonly -o /out/flate -ldflags \
-    "-s -w -X main.version=${FLATE_VERSION}" \
-    ./cmd/flate
-for b in sops age-keygen flate; do
+for b in sops age-keygen; do
     go version -m "/out/${b}" | grep -E '^\s+build\s+CGO_ENABLED=0$'
 done
 EORUN
@@ -181,7 +173,6 @@ ARG TARGETARCH
 ARG BASE_VERSION
 ARG BASE_CHECKSUM
 ARG COCOGITTO_VERSION
-ARG FLATE_VERSION
 ARG FLUX_OPERATOR_VERSION
 ARG FLUX_OPERATOR_CHECKSUM
 ARG FLUX_SCHEMA_VERSION
@@ -207,7 +198,6 @@ SHELL ["/bin/ash", "-xeuo", "pipefail", "-c"]
 RUN <<EORUN
 : "${BASE_VERSION:?build with docker buildx bake, see containers/AGENTS.md}"
 : "${COCOGITTO_VERSION:?build with docker buildx bake, see containers/AGENTS.md}"
-: "${FLATE_VERSION:?build with docker buildx bake, see containers/AGENTS.md}"
 : "${FLUX_OPERATOR_VERSION:?build with docker buildx bake, see containers/AGENTS.md}"
 : "${FLUX_SCHEMA_VERSION:?build with docker buildx bake, see containers/AGENTS.md}"
 : "${KUSTOMIZE_VERSION:?build with docker buildx bake, see containers/AGENTS.md}"
@@ -316,12 +306,18 @@ COPY --link --from=kubectl /usr/share/doc/kubectl/ /out/usr/share/doc/kubectl/
 # tag, static): tested below with the others.
 COPY --link --from=helm /usr/bin/helm /out/usr/bin/
 COPY --link --from=helm /usr/share/doc/helm/ /out/usr/share/doc/helm/
-# sops, flate and their licenses, built above. age-keygen outside /out,
-# the smoke test's alone; not in /tmp, which a --link COPY would recreate
-# root's, 0755.
-COPY --link --from=go /out/sops /out/flate /out/usr/bin/
+# dyff, flate and their licenses, from this repository's dyff and flate
+# images (built there from their tags, static): tested below with the
+# others.
+COPY --link --from=dyff /usr/bin/dyff /out/usr/bin/
+COPY --link --from=dyff /usr/share/doc/dyff/ /out/usr/share/doc/dyff/
+COPY --link --from=flate /usr/bin/flate /out/usr/bin/
+COPY --link --from=flate /usr/share/doc/flate/ /out/usr/share/doc/flate/
+# sops and its license, built above. age-keygen outside /out, the smoke
+# test's alone; not in /tmp, which a --link COPY would recreate root's,
+# 0755.
+COPY --link --from=go /out/sops /out/usr/bin/
 COPY --link --from=go /src/sops/LICENSE /out/usr/share/doc/sops/
-COPY --link --from=go /src/flate/LICENSE /out/usr/share/doc/flate/
 COPY --link --from=go /out/age-keygen /usr/local/bin/
 # cog and its license, built above.
 COPY --link --from=rust /out/cog /out/usr/bin/
@@ -335,11 +331,14 @@ COPY --link --from=rust /src/cocogitto/LICENSE /out/usr/share/doc/cocogitto/
 # plugin), a ValidatingAdmissionPolicy applied to that CRD's kind
 # (kyverno), a commit message accepted and one refused (cog), a chart
 # rendered (helm), a file encrypted and decrypted (sops), a
-# kustomization built and compared byte for byte, a Flux
+# kustomization built and compared byte for byte, two YAML files diffed
+# and the exit-code contract checked (dyff), a Flux
 # repository rendered from its own commit (flate: a Kustomization's
 # substitution, a HelmRelease's chart), each nushell plugin loaded at nu's
 # version and used. helm's version is the kustomize
-# image's: its major checked, Helm 4. Automerged updates rely on it.
+# image's: its major checked, Helm 4; dyff's and flate's are their
+# images', pinned by the FROM digests: run bare, as kubectl.
+# Automerged updates rely on it.
 WORKDIR /tmp/smoke
 RUN <<EORUN
 export PATH="/out/usr/bin:${PATH}" FLUXCD_PLUGINS=/out/usr/libexec/flux/plugins
@@ -352,7 +351,8 @@ nu --version | grep -Fx "${NUSHELL_VERSION}"
 kubectl version --client
 helm version --template '{{ .Version }}' | grep -Ex 'v4\.[0-9]+\.[0-9]+'
 sops --version --disable-version-check | grep -Fx "sops ${SOPS_VERSION}"
-flate --version | grep -Fx "flate version ${FLATE_VERSION}"
+dyff version
+flate --version
 kyverno version | grep -Fx "Version: v${KYVERNO_VERSION}"
 cog --version | grep -Fx "cog ${COCOGITTO_VERSION}"
 
@@ -468,6 +468,16 @@ kubectl create configmap smoke --from-literal=key=value --dry-run=client --outpu
 printf 'resources:\n- configmap.yaml\nnamePrefix: app-\n' > kustomization.yaml
 printf 'apiVersion: v1\ndata:\n  key: value\nkind: ConfigMap\nmetadata:\n  name: app-smoke\n' > expected.yaml
 kustomize build . | cmp - expected.yaml
+
+# Two YAML files, one change: dyff reports it and, with --set-exit-code,
+# exits 1 on a difference, 0 on none (what CI relies on).
+printf 'key: value\n' > a.yaml
+printf 'key: other\n' > b.yaml
+rc=0
+dyff between --omit-header --set-exit-code a.yaml b.yaml > dyff.txt || rc=$?
+[ "${rc}" = 1 ]
+grep -F 'value change' dyff.txt
+dyff between --omit-header --set-exit-code a.yaml a.yaml
 
 # A Flux repository: flate reads a GitRepository whose URL is the
 # checkout's remote from its committed files, not from the network.
