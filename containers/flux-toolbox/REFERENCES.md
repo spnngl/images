@@ -16,12 +16,14 @@
   release `v<FLUX_OPERATOR_VERSION>`:
   `flux-operator_<version>_checksums.txt`,
   `flux-operator_<version>_linux_<arch>.tar.gz` (with `LICENSE`)
-- flate: `github.com/home-operations/flate`, tag `v<FLATE_VERSION>`
-  (commit `FLATE_CHECKSUM`), with its `LICENSE`; `.goreleaser.yaml`
-  (`CGO_ENABLED=0`, `-trimpath`, `-X main.version`; `checksum.split`:
-  one `.sha256` per archive), `cmd/flate/main.go` (`version`),
-  `go.mod` (`go` directive); `README.md` (local GitRepository source,
-  `--cache-dir`/`FLATE_CACHE_DIR`, in memory without)
+- dyff: `containers/dyff`'s image, `/usr/bin/dyff` and
+  `/usr/share/doc/dyff/LICENSE` (`github.com/homeport/dyff` at its
+  pinned tag, built there); `--set-exit-code`: 1 on a difference, 0 on
+  none
+- flate: `containers/flate`'s image, `/usr/bin/flate` and
+  `/usr/share/doc/flate/LICENSE` (`github.com/home-operations/flate` at
+  its pinned tag, built there); its `README.md` (local GitRepository
+  source, `--cache-dir`/`FLATE_CACHE_DIR`, in memory without)
 - kustomize: `github.com/kubernetes-sigs/kustomize`, release
   `kustomize/v<KUSTOMIZE_VERSION>`: `checksums.txt`,
   `kustomize_v<version>_linux_<arch>.tar.gz`, `LICENSE` (at the tag)
@@ -78,12 +80,16 @@
   the same `golang` image (tag and digest), so that Renovate updates
   both at once. Renovate's `github-tags` datasource pins the tag's
   commit, `ADD --checksum` checks it.
-- **flate built, not its release binary:** its release splits its
-  checksums, one `.sha256` per archive (`checksum.split`), so there is
-  no one file whose sha256 Bake could pin for every platform, and
-  Renovate keeps one digest per dependency. Built from the tag as sops
-  is, in the same stage: one commit pins every platform, and it gets the
-  current Go. `go -C` builds each module from its own folder.
+- **dyff and flate from their images:** `containers/dyff` and
+  `containers/flate` already build both from their tags (neither
+  release has a checksum file Bake could pin for every platform:
+  flate splits its checksums, one `.sha256` per archive — each image's
+  `REFERENCES.md`), smoke-test them and automerge their releases;
+  the `FROM` digests pin them here, as helm's does, and
+  `renovate.json5`'s rule automerges their minor and patch bumps.
+  Building them again here would be a second copy of the same decision.
+  Their versions are the images' tags: the smoke test runs them bare
+  (`dyff version`, `flate --version`), as kubectl's.
 - **kyverno from its release:** static (Go's, `CGO_ENABLED=0`), checked
   against `checksums.txt` like flux's. Its archives name amd64
   `x86_64`. `kyverno apply` with `--crd-paths` evaluates a
@@ -112,6 +118,9 @@
   files (`README.md`, "What flate renders"); its Kustomization
   substitutes a variable and its HelmRelease renders a chart from that
   source. Nothing is fetched: `example.com` serves no repository.
+- **dyff's smoke test:** one change between two YAML files:
+  `--set-exit-code` exits 1 on the difference, 0 on none (what CI
+  relies on), and the report names the value change.
 - **kubectl from `containers/kubectl`:** Kubernetes publishes it on
   `dl.k8s.io`, not as a GitHub release; the image is already a static
   build, with its vendored code's licenses.
@@ -169,7 +178,8 @@
 - **Automerge:** the smoke test runs each program at its version and
   does real, offline work with each.
 - **Licenses:** flux `Apache-2.0`, flux-schema `Apache-2.0`,
-  flux-operator `AGPL-3.0-only`, flate `AGPL-3.0-only` (its `LICENSE`,
+  flux-operator `AGPL-3.0-only`, dyff `MIT`, flate `AGPL-3.0-only` (its
+  `LICENSE`,
   version 3, with no "or later" notice), kustomize `Apache-2.0`, helm
   `Apache-2.0`, sops `MPL-2.0`, kyverno `Apache-2.0`, cocogitto `MIT`,
   nushell `MIT`, kubectl `Apache-2.0` (its
