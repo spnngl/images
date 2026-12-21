@@ -296,8 +296,8 @@
             "automerge": true
         },
         {
-            "description": "flux-toolbox's dyff and flate (its FROM lines): their releases automerge into containers/dyff and containers/flate, and the version bumps automerge here too once the build passes — its smoke test diffs and renders with them, the coverage the tools' own bake entries have. Majors by hand, as those images'. Digest-only updates stay with the Saturday group above.",
-            "matchDepNames": ["ghcr.io/spnngl/images/dyff", "ghcr.io/spnngl/images/flate"],
+            "description": "flux-toolbox's dyff, flate and poutine (its FROM lines): their releases automerge into containers/dyff, containers/flate and containers/poutine, and the version bumps automerge here too once the build passes — its smoke test diffs, renders and scans with them, the coverage the tools' own bake entries have. Majors by hand, as those images'. Digest-only updates stay with the Saturday group above.",
+            "matchDepNames": ["ghcr.io/spnngl/images/dyff", "ghcr.io/spnngl/images/flate", "ghcr.io/spnngl/images/poutine"],
             "matchUpdateTypes": ["minor", "patch"],
             "automerge": true
         },
