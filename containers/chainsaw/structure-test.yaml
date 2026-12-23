@@ -1,0 +1,73 @@
+# The shipped image's own tests, after containers/structure-test.yaml
+# (.github/actions/bake-test/test.sh). A big image: kubectl and a shell
+# beside the program, so its runtime contract too (containers/AGENTS.md,
+# "Tests"); the reasons are in its header.
+schemaVersion: 2.0.0
+metadataTest:
+  user: "65532:65532"
+  workdir: /tests
+  entrypoint: ["/usr/bin/chainsaw"]
+  cmd: ["version"]
+fileExistenceTests:
+  # What the image runs: root's, not writable by the image's user.
+  - name: "chainsaw"
+    path: /usr/bin/chainsaw
+    shouldExist: true
+    uid: 0
+    gid: 0
+    permissions: "-rwxr-xr-x"
+  - name: "kubectl"
+    path: /usr/bin/kubectl
+    shouldExist: true
+    uid: 0
+    gid: 0
+    permissions: "-rwxr-xr-x"
+  # A shell, on purpose: the `script` operation runs through it
+  # (containers/AGENTS.md, "Rules": Shell-less exceptions).
+  - name: /bin/sh
+    path: /bin/sh
+    shouldExist: true
+  - name: CA bundle
+    path: /etc/ssl/certs/ca-certificates.crt
+    shouldExist: true
+  - name: chainsaw license
+    path: /usr/share/doc/chainsaw/LICENSE
+    shouldExist: true
+  - name: kubectl license
+    path: /usr/share/doc/kubectl
+    shouldExist: true
+commandTests:
+  # The programs run on this platform (the build stage tested chainsaw).
+  # `version` is a subcommand: chainsaw has no --version flag.
+  - name: "chainsaw version"
+    command: /usr/bin/chainsaw
+    args: ["version"]
+  - name: "kubectl version --client"
+    command: /usr/bin/kubectl
+    args: ["version", "--client"]
+  # The exec path, as the runtime runs it: a `command` step execing
+  # kubectl and a `script` step through the shipped shell; a failed exec
+  # fails the step. No output checks: container-structure-test expands
+  # `$stdout` in the arguments, as environment variables.
+  - name: "chainsaw test --no-cluster"
+    command: /bin/sh
+    args:
+      - -euc
+      - |
+        mkdir /tmp/smoke
+        cat > /tmp/smoke/chainsaw-test.yaml <<'EOYAML'
+        apiVersion: chainsaw.kyverno.io/v1alpha1
+        kind: Test
+        metadata:
+          name: image
+        spec:
+          steps:
+          - try:
+            - command:
+                entrypoint: /usr/bin/kubectl
+                args: [version, --client]
+            - script:
+                content: echo from-script
+        EOYAML
+        /usr/bin/chainsaw test /tmp/smoke --no-cluster
+        rm -r /tmp/smoke
