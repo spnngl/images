@@ -2,7 +2,7 @@
 
 ## Sources
 
-- Upstream: `github.com/spnngl/speculaire` at tag `v<BASE_VERSION>`,
+- Upstream: `github.com/foulsystem/speculaire` at tag `v<BASE_VERSION>`,
   commit `<BASE_CHECKSUM>`:
   `build/Containerfile` (build stage: image, packages,
   `CARGO_AUDITABLE_VERSION`, `SOURCE_DATE_EPOCH`), `justfile` (`musl`
@@ -44,17 +44,19 @@
   symbol names and code change. Not `RUSTFLAGS`: it replaces
   `.cargo/config.toml`'s `rustflags`, the path remapping. Arguments
   after `--` reach the final crate only, outside the hash. Cost:
-  +5.3 MB (17.4 to 22.8 MB on arm64). At 0.1.1 on arm64, the binary
-  is upstream's but for `.symtab`, `.strtab` and the build ID. To
-  check: `strip --strip-all` it, `objcopy --remove-section
-  .note.gnu.build-id` it and upstream's, then `cmp` them.
+  +5.3 MB (17.4 to 22.8 MB on arm64). Upstream's `just musl` passes the
+  same flag: at 0.3.0 on arm64, the binary is the release's, byte for
+  byte. To check: `cmp` it with the release's
+  `speculaire-<version>-<arch>-unknown-linux-musl`.
 - **Alpine, not Debian:** upstream's build (D13): its lld links
   Alpine's musl objects. No Debian snapshot: nothing from the build
   stage but the binary and the CA bundle reaches the image.
-- **The toolchain checked, not followed:** the rust image's tag is
-  `rust-toolchain.toml`'s; `RUSTUP_TOOLCHAIN` keeps rustup from
-  fetching that file's other components, so a commit moving it fails
-  the build instead of building with another compiler.
+- **The toolchain followed:** upstream can pin a toolchain before Docker
+  Hub has its image, as 0.3.0 does (1.101.0 on `rust:1.100.1-alpine`);
+  rustup then installs it in upstream's build, and here. rustup checks
+  each download against the SHA-256 of the release's manifest, fetched
+  over TLS. `rustup override` on `/src` keeps it from fetching the
+  other components `rust-toolchain.toml` lists.
 - **cargo-auditable at upstream's version,** read from
   `build/Containerfile`: one pin, upstream's. The `.dep-v0` section is
   `just musl`'s check (`rust-audit-info` would be one more tool).
