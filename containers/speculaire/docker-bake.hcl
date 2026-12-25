@@ -1,5 +1,5 @@
 # speculaire: what to build and with which versions (containers/AGENTS.md).
-# Releases: https://github.com/spnngl/speculaire/releases
+# Releases: https://github.com/foulsystem/speculaire/releases
 # No debian matrix and no Debian arguments: the build stage is Alpine's
 # (upstream's build image), the binary is static (REFERENCES.md).
 target "speculaire" {
@@ -8,15 +8,16 @@ target "speculaire" {
   dockerfile = "Containerfile"
   matrix = {
     base = [
-      # renovate: datasource=github-tags depName=spnngl/speculaire extractVersion=^v(?<version>.+)$
-      { version = "0.2.1", checksum = "233d282c57a83004f35b0a6fee78de4f11df48a2" },
+      # renovate: datasource=github-tags depName=foulsystem/speculaire extractVersion=^v(?<version>.+)$
+      { version = "0.3.0", checksum = "fcc8a04230f61b22cdb8aca630aa3f6ef4caaeb6" },
     ]
-    # The toolchain of upstream's rust-toolchain.toml, which the build
-    # checks; the tag stays (extractVersion matches it only), Renovate
-    # moves the digest. A new toolchain: AGENTS.md, Updates.
+    # The image of upstream's build stage (build/Containerfile), which may
+    # be older than its toolchain: the build installs that one. The tag
+    # stays (extractVersion matches it only), Renovate moves the digest.
+    # A new tag upstream: AGENTS.md, Updates.
     rust = [
       # renovate: datasource=docker depName=rust-1.100.1-alpine packageName=docker.io/library/rust extractVersion=^(?<version>1\.100\.1-alpine)$
-      { tag = "1.100.1-alpine", digest = "sha256:18f976945a72e7862f00f6aa3b3c96e4abb0db4316dbb098498b0eb1b936c915" },
+      { tag = "1.100.1-alpine", digest = "sha256:1906bb6dd3d6de828a5b0707f06fb35c1f1de4e79c3bceb0193df54e7caa6d32" },
     ]
   }
   args = {

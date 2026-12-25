@@ -20,12 +20,12 @@
 # (uninstall), `check-config`, `verify`. Ports, on the host: 7480/tcp the
 # mirror (loopback), 7481/tcp peers, 7482/tcp metrics and the probes
 # (GET /livez, /readyz), 7483/tcp the reflector (role = "reflector").
-# Upstream: https://github.com/spnngl/speculaire, docs/operations.md.
+# Upstream: https://github.com/foulsystem/speculaire, docs/operations.md.
 
 # Versions come from containers/speculaire/docker-bake.hcl: build with
 # `docker buildx bake` (containers/AGENTS.md). The rust image too, tag and
-# digest: its tag is the toolchain upstream's rust-toolchain.toml pins,
-# which the build checks below. No default, as for every version: hence
+# digest: upstream's build image, whose toolchain the build replaces below
+# when upstream pins another. No default, as for every version: hence
 # the skipped InvalidDefaultArgInFrom check (top of file), and outside
 # Bake the build fails here. Alpine, not Debian: upstream's build image
 # (build/Containerfile, D13, D57); its ca-certificates-bundle is the CA
@@ -36,12 +36,8 @@ FROM docker.io/library/rust:${RUST_TAG}@${RUST_DIGEST} AS build
 
 ARG BASE_VERSION
 ARG BASE_CHECKSUM
-# The image's toolchain (RUST_VERSION, the rust image's), checked against
-# rust-toolchain.toml below: rustup would otherwise fetch the components
-# that file lists (clippy, rustfmt, llvm-tools), which the build doesn't
-# run. CARGO_TARGET_DIR: upstream's `just musl` path, so the paths the
-# build scripts' output embeds are upstream's.
-ENV RUSTUP_TOOLCHAIN=${RUST_VERSION}
+# Upstream's `just musl` path, so the paths the build scripts' output
+# embeds are upstream's.
 ENV CARGO_TARGET_DIR=/target
 # Alpine's shell, busybox's ash: POSIX, with pipefail. By its name, so
 # that hadolint knows it has pipefail (DL4006). After the stage's last
@@ -66,18 +62,18 @@ EORUN
 # the one pinned. No .git: the version is Cargo.toml's, checked below.
 ADD --link \
     --checksum=${BASE_CHECKSUM} \
-    https://github.com/spnngl/speculaire.git#${BASE_CHECKSUM} /src
+    https://github.com/foulsystem/speculaire.git#${BASE_CHECKSUM} /src
 
-# The toolchain upstream pins (rust-toolchain.toml, D57): a commit that
-# moves it fails here (containers/speculaire/AGENTS.md, Updates).
+# The toolchain upstream pins (rust-toolchain.toml, D57), from rustup when
+# the rust image has another, as in upstream's build. The override on /src
+# wins over that file, whose components (clippy, rustfmt, llvm-tools)
+# rustup would otherwise fetch: the build doesn't run them.
 # cargo-auditable at the version of upstream's build image
 # (build/Containerfile), while root: it installs into CARGO_HOME.
 RUN <<EORUN
 channel="$(sed -n 's/^channel = "\(.*\)"$/\1/p' /src/rust-toolchain.toml)"
-if [ "${channel}" != "${RUST_VERSION}" ]; then
-    echo "rust-toolchain.toml pins ${channel}, the rust image has ${RUST_VERSION}: containers/speculaire/AGENTS.md, Updates" >&2
-    exit 1
-fi
+rustup toolchain install --profile minimal "${channel:?no channel in rust-toolchain.toml}"
+rustup override set "${channel}" --path /src
 auditable="$(sed -n 's/^ARG CARGO_AUDITABLE_VERSION=//p' /src/build/Containerfile)"
 cargo install --locked "cargo-auditable@${auditable:?no CARGO_AUDITABLE_VERSION in build/Containerfile}"
 rm -r /usr/local/cargo/registry
@@ -122,6 +118,7 @@ EORUN
 # writes the mirror's certificates and puts the mirror in hosts.toml. No
 # agent nor `check-config`: they need the runtime's socket.
 RUN <<EORUN
+rustc --version
 file /out/speculaire | grep -F 'static-pie linked'
 readelf -SW /out/speculaire | grep -F ' .dep-v0 '
 readelf -SW /out/speculaire | grep -F ' .symtab '
