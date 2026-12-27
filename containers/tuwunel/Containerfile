@@ -111,7 +111,7 @@ RUN --mount=type=cache,id=cargo-registry-65532,uid=65532,gid=65532,target=/usr/l
     --mount=type=cache,id=cargo-git-65532,uid=65532,gid=65532,target=/usr/local/cargo/git \
     --mount=type=cache,id=tuwunel-target-65532,uid=65532,gid=65532,target=/src/target \
     <<EORUN
-features=brotli_compression,bzip2_compression,console,cpu_affinity,direct_tls,element_hacks,email,gcs_storage,gzip_compression,io_uring,jemalloc,jemalloc_conf,jwt_login,ldap,lz4_compression,markdown,mas,media_thumbnail,oidc,release_max_log_level,s3_storage,sentry_telemetry,synapse_admin,systemd,url_preview,zstd_compression
+features=brotli_compression,bzip2_compression,console,cpu_affinity,direct_tls,element_hacks,email,gcs_storage,gzip_compression,io_uring,jemalloc,jemalloc_conf,jwt_login,ldap,livekit,lz4_compression,markdown,mas,media_thumbnail,oidc,release_max_log_level,s3_storage,sentry_telemetry,synapse_admin,systemd,url_preview,zstd_compression
 upstream="$(sed -n '/^cargo_feat_sets = {/,/^}/s/^ *default = "\(.*\)"$/\1/p' docker/bake.hcl)"
 if [ "${features}" != "${upstream}" ]; then
     echo "features differ from docker/bake.hcl's cargo_feat_sets.default: ${upstream:-not found}" >&2

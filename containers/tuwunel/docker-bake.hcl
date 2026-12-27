@@ -8,7 +8,7 @@ target "tuwunel" {
     debian = ["13"]
     base = [
       # renovate: datasource=github-tags depName=matrix-construct/tuwunel extractVersion=^v(?<version>\d+\.\d+\.\d+)$ depType=automerge
-      { version = "2.0.0", checksum = "a3feae1a26ec764ee88606c2c68b659a9b5fba8d" },
+      { version = "2.1.0", checksum = "4b0d90d9743e3f084815b37dcd986bb7efcea1fd" },
     ]
   }
   args = merge(apt_args(debian), {
