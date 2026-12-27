@@ -15,11 +15,11 @@ target "datalists" {
     # (Updates).
     geolite2 = [{
       # renovate: datasource=github-release-attachments depName=P3TERX/GeoLite.mmdb versioning=loose
-      asn = { version = "2026.11.28", checksum = "c670de11f0427e0915fd02a5eca054ac2aa1f194fc9c2f8207ce424dc620c021" },
+      asn = { version = "2026.12.25", checksum = "4071d24ee5b2072b894854ec2a1cda3fe853ee318d40c6f2d1d40c1ed91588bd" },
       # renovate: datasource=github-release-attachments depName=P3TERX/GeoLite.mmdb versioning=loose
-      city = { version = "2026.11.28", checksum = "ce083051f013703ab55d89e9daa85ce2b53d9aa0df4f295313079857bbd5ea92" },
+      city = { version = "2026.12.25", checksum = "818a6606dbe8aadecf5fbd460e5989bd626e33ae06de1e387fe5ccc76b04dcaa" },
       # renovate: datasource=github-release-attachments depName=P3TERX/GeoLite.mmdb versioning=loose
-      country = { version = "2026.11.28", checksum = "eefd4a6ae76396c05f9c377d4e9923ab8befd9f6491e23e5701d6ae7fbb6dbe2" },
+      country = { version = "2026.12.25", checksum = "693c29da33f7e439593c34f7d0ad78626450379905c014997e6d45939f9a4603" },
     }]
   }
   args = {
