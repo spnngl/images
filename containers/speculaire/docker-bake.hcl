@@ -9,7 +9,7 @@ target "speculaire" {
   matrix = {
     base = [
       # renovate: datasource=github-tags depName=foulsystem/speculaire extractVersion=^v(?<version>.+)$
-      { version = "0.3.3", checksum = "f779c81e450a83ab07ae946aa4c37a65c4c23c23" },
+      { version = "0.3.4", checksum = "29c4114f76f57eddfc88e18550868deb40754e48" },
     ]
     # The image of upstream's build stage (build/Containerfile), which may
     # be older than its toolchain: the build installs that one. The tag
